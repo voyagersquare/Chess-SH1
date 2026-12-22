@@ -100,7 +100,7 @@ fun HomeScreen(
                         .border(1.dp, GoldAccent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                         .padding(5.dp)
                 ) {
-                    ChessPieceIcon(Piece(PieceType.KNIGHT, PieceColor.WHITE))
+                    ChessPieceIcon(Piece(PieceType.KNIGHT, PieceColor.WHITE), style = state.settings.pieceStyle)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
@@ -112,9 +112,9 @@ fun HomeScreen(
                         letterSpacing = 0.5.sp
                     )
                     Text(
-                        "FIDE pravila • Varijante • AI",
+                        text = if (state.stockfishAvailable) "Stockfish 19 • FIDE • 6 dizajna figura" else "FIDE pravila • Varijante • 6 dizajna figura",
                         color = MutedText,
-                        fontSize = 12.sp
+                        fontSize = 11.5.sp
                     )
                 }
             }

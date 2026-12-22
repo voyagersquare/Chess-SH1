@@ -147,6 +147,17 @@ class ChessBoardTest {
     }
 
     @Test
+    fun chess960UciKingToRookCastling() {
+        val board = ChessBoard(GameVariant.CHESS960)
+        // Standard-like 960 FEN where castling uses rook file letters (H/A)
+        assertTrue(board.loadFen("r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1"))
+        val rec = board.applyUciMove("e1h1")
+        assertNotNull("Stockfish 960 king-to-rook castling e1h1 must apply", rec)
+        assertTrue(rec!!.move.isCastleKingSide)
+        assertEquals("g1", board.kingSquare(PieceColor.WHITE).toAlgebraic())
+    }
+
+    @Test
     fun fenRoundTrip() {
         val fen = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
         val board = ChessBoard(GameVariant.STANDARD)

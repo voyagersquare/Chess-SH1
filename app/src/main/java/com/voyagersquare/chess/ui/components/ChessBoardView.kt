@@ -38,6 +38,7 @@ import com.voyagersquare.chess.engine.ChessBoard
 import com.voyagersquare.chess.model.BoardTheme
 import com.voyagersquare.chess.model.GameVariant
 import com.voyagersquare.chess.model.Piece
+import com.voyagersquare.chess.model.PieceStyle
 import com.voyagersquare.chess.model.Square
 import com.voyagersquare.chess.viewmodel.BoardSnapshot
 import kotlin.math.atan2
@@ -49,6 +50,7 @@ import kotlin.math.sin
 fun ChessBoardView(
     snapshot: BoardSnapshot,
     theme: BoardTheme,
+    pieceStyle: PieceStyle = PieceStyle.CLASSIC,
     showCoordinates: Boolean,
     showLegalMoves: Boolean,
     onSquareTapped: (Square) -> Unit,
@@ -251,7 +253,7 @@ fun ChessBoardView(
                     drawContext.canvas.translate(col * cell + pad, row * cell + pad)
                     val s = pieceSize / 100f
                     drawContext.canvas.scale(s, s)
-                    drawPieceNormalized(piece)
+                    drawPieceNormalized(piece, pieceStyle)
                     drawContext.canvas.restore()
                 }
 
@@ -269,6 +271,7 @@ fun ChessBoardView(
                 val floatSizeDp = sqDp * 1.18f
                 ChessPieceIcon(
                     piece = dpPiece,
+                    style = pieceStyle,
                     modifier = Modifier
                         .offset {
                             IntOffset(
@@ -283,8 +286,8 @@ fun ChessBoardView(
     }
 }
 
-private fun DrawScope.drawPieceNormalized(piece: Piece) {
-    drawChessPieceAt100(piece)
+private fun DrawScope.drawPieceNormalized(piece: Piece, style: PieceStyle) {
+    drawChessPieceAt100(piece, style)
 }
 
 private fun DrawScope.drawHintArrow(from: Offset, to: Offset, cell: Float) {

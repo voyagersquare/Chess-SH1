@@ -906,7 +906,13 @@ class ChessBoard(val variant: GameVariant = GameVariant.STANDARD) {
         val from = Square.fromAlgebraic(uci.substring(0, 2)) ?: return null
         val to = Square.fromAlgebraic(uci.substring(2, 4)) ?: return null
         val promo = if (uci.length >= 5) PieceType.fromFenChar(uci[4]) else null
-        return applyMove(Move(from, to, promotion = promo))
+        val direct = applyMove(Move(from, to, promotion = promo))
+        if (direct != null) return direct
+        // Support Chess960 UCI castling (kingFrom -> rookFrom)
+        val castle = generateLegalMoves(turn).firstOrNull {
+            it.isCastle && it.from == from && it.castleRookFrom == to
+        } ?: return null
+        return applyMove(castle)
     }
 
     fun undoLastMove(): MoveRecord? {

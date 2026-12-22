@@ -113,7 +113,7 @@ fun GameScreen(
                     )
                     Text(
                         text = when (state.activeMode) {
-                            GameMode.VS_AI -> "Protiv AI: ${state.activeDifficulty.title} (${state.activeDifficulty.estimatedElo})"
+                            GameMode.VS_AI -> "${state.activeEngineLabel}: ${state.activeDifficulty.title} (${state.activeDifficulty.estimatedElo})"
                             GameMode.LOCAL_2P -> "Lokalno: Dva igrača"
                             GameMode.ANALYSIS -> "Slobodna ploča / Analiza"
                         },
@@ -211,6 +211,7 @@ fun GameScreen(
             ChessBoardView(
                 snapshot = state.boardSnapshot,
                 theme = state.settings.boardTheme,
+                pieceStyle = state.settings.pieceStyle,
                 showCoordinates = state.settings.showCoordinates,
                 showLegalMoves = state.settings.showLegalMoves,
                 onSquareTapped = onSquareTapped,

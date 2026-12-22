@@ -117,6 +117,7 @@ fun PuzzleScreen(
         ChessBoardView(
             snapshot = state.puzzleBoardSnapshot,
             theme = state.settings.boardTheme,
+            pieceStyle = state.settings.pieceStyle,
             showCoordinates = state.settings.showCoordinates,
             showLegalMoves = state.settings.showLegalMoves,
             onSquareTapped = onSquareTapped,

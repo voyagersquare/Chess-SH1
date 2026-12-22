@@ -107,6 +107,12 @@ fun GuideScreen(onBack: () -> Unit) {
                     "• Tri šaha: Pobjeđuje tko prvi zada 3 šaha protivničkom kralju."
             )
             GuideCard(
+                title = "🐟 Stockfish 19 & dizajn figura",
+                body = "Za Klasični šah i Šah960 u aplikaciju je ugrađen pravi Stockfish 19 (ARM64, GPLv3) — najjači šahovski engine na svijetu! Možeš birati snagu od Početnika (~600) i Stockfisha 1320–2600 ELO pa sve do Stockfish MAX (~3600+ ELO).\n" +
+                    "Za Kralj brda i Tri šaha automatski se koristi prilagođeni ugrađeni AI motor.\n\n" +
+                    "U Postavkama možeš birati između 4 teme ploče i 6 dizajna figura (Klasični Staunton, Drvo i zlato, Mramor i bronca, Neon Cyber, Moderni minimal i Turnirski medaljoni)."
+            )
+            GuideCard(
                 title = "🌍 Ostale poznate svjetske varijante",
                 body = "Na velikim portalima (Lichess, Chess.com) još postoje i:\n" +
                     "• Crazyhouse: Pojedene figure možeš vraćati na ploču.\n" +

@@ -8,6 +8,7 @@ import com.voyagersquare.chess.model.GameSettings
 import com.voyagersquare.chess.model.GameStats
 import com.voyagersquare.chess.model.GameVariant
 import com.voyagersquare.chess.model.PieceColor
+import com.voyagersquare.chess.model.PieceStyle
 import com.voyagersquare.chess.model.TimeControl
 
 data class SavedGame(
@@ -29,8 +30,11 @@ class PreferencesManager(context: Context) {
     fun loadSettings(): GameSettings {
         val themeId = prefs.getString("board_theme", BoardTheme.WOOD.id)
         val theme = BoardTheme.entries.firstOrNull { it.id == themeId } ?: BoardTheme.WOOD
+        val pieceStyleId = prefs.getString("piece_style", PieceStyle.CLASSIC.id)
+        val pieceStyle = PieceStyle.entries.firstOrNull { it.id == pieceStyleId } ?: PieceStyle.CLASSIC
         return GameSettings(
             boardTheme = theme,
+            pieceStyle = pieceStyle,
             soundEnabled = prefs.getBoolean("sound_enabled", true),
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             showCoordinates = prefs.getBoolean("show_coords", true),
@@ -43,6 +47,7 @@ class PreferencesManager(context: Context) {
     fun saveSettings(s: GameSettings) {
         prefs.edit()
             .putString("board_theme", s.boardTheme.id)
+            .putString("piece_style", s.pieceStyle.id)
             .putBoolean("sound_enabled", s.soundEnabled)
             .putBoolean("haptics_enabled", s.hapticsEnabled)
             .putBoolean("show_coords", s.showCoordinates)

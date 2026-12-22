@@ -9,6 +9,7 @@ import com.voyagersquare.chess.data.SavedGame
 import com.voyagersquare.chess.engine.ChessAI
 import com.voyagersquare.chess.engine.ChessBoard
 import com.voyagersquare.chess.engine.ChessPuzzles
+import com.voyagersquare.chess.engine.StockfishEngine
 import com.voyagersquare.chess.model.AppScreen
 import com.voyagersquare.chess.model.ChessPuzzle
 import com.voyagersquare.chess.model.Difficulty
@@ -61,11 +62,13 @@ data class ChessUiState(
     val selectedTimeControl: TimeControl = TimeControl.RAPID_10_0,
     val selectedColorChoice: PlayerColorChoice = PlayerColorChoice.WHITE,
     val hasSavedGame: Boolean = false,
+    val stockfishAvailable: Boolean = false,
     // Active Game State
     val activeVariant: GameVariant = GameVariant.STANDARD,
     val activeMode: GameMode = GameMode.VS_AI,
     val activeDifficulty: Difficulty = Difficulty.MEDIUM,
     val activeTimeControl: TimeControl = TimeControl.RAPID_10_0,
+    val activeEngineLabel: String = "Stockfish 19",
     val playerColor: PieceColor = PieceColor.WHITE,
     val status: GameStatus = GameStatus.InProgress,
     val boardSnapshot: BoardSnapshot = emptyBoardSnapshot(),
@@ -125,6 +128,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = PreferencesManager(application)
     private val sound = SoundManager(application)
     private val ai = ChessAI()
+    private val stockfish = StockfishEngine(application)
 
     private var board = ChessBoard(GameVariant.STANDARD)
     private var startFen: String = ChessBoard.STANDARD_START_FEN
@@ -156,12 +160,14 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val loadedStats = prefs.loadStats()
         val solvedIds = prefs.loadSolvedPuzzleIds()
         val saved = prefs.loadSavedGame()
+        val sfReady = stockfish.isAvailable
 
         _uiState.value = _uiState.value.copy(
             settings = loadedSettings,
             stats = loadedStats,
             solvedPuzzleIds = solvedIds,
             hasSavedGame = saved != null,
+            stockfishAvailable = sfReady,
             boardSnapshot = makeSnapshot(board, selectedSquare, currentLegalFromSelected, hintFrom, hintTo, isFlipped)
         )
         loadPuzzle(0)
@@ -432,16 +438,34 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun shouldUseStockfish(variant: GameVariant, difficulty: Difficulty): Boolean {
+        if (!difficulty.useStockfish || !stockfish.isAvailable) return false
+        return variant == GameVariant.STANDARD || variant == GameVariant.CHESS960
+    }
+
     private fun triggerAiMove() {
         aiJob?.cancel()
         val difficulty = _uiState.value.activeDifficulty
+        val variant = board.variant
         val snapshotBoard = board.copy()
-        _uiState.value = _uiState.value.copy(isAiThinking = true)
+        val useSf = shouldUseStockfish(variant, difficulty)
+        _uiState.value = _uiState.value.copy(
+            isAiThinking = true,
+            activeEngineLabel = if (useSf) "Stockfish 19" else "Ugrađeni AI"
+        )
 
         aiJob = viewModelScope.launch {
             val startMs = System.currentTimeMillis()
-            val bestMove = withContext(Dispatchers.Default) {
-                ai.findBestMove(snapshotBoard, difficulty)
+            val bestMove = withContext(Dispatchers.IO) {
+                if (useSf) {
+                    stockfish.findBestMove(
+                        board = snapshotBoard,
+                        difficulty = difficulty,
+                        isChess960 = (variant == GameVariant.CHESS960)
+                    ) ?: ai.findBestMove(snapshotBoard, difficulty)
+                } else {
+                    ai.findBestMove(snapshotBoard, difficulty)
+                }
             }
             // Short natural delay so moves feel fluid instead of jarring instant jumps
             val elapsed = System.currentTimeMillis() - startMs
@@ -506,15 +530,23 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val st = _uiState.value
         if (st.status.isGameOver || st.isAiThinking || viewingMoveIndex != -1) return
         val boardCopy = board.copy()
+        val useSf = stockfish.isAvailable &&
+            (boardCopy.variant == GameVariant.STANDARD || boardCopy.variant == GameVariant.CHESS960)
         viewModelScope.launch {
-            val hint = withContext(Dispatchers.Default) {
-                ai.findHintMove(boardCopy)
+            val hint = withContext(Dispatchers.IO) {
+                if (useSf) {
+                    stockfish.findHintMove(boardCopy, isChess960 = (boardCopy.variant == GameVariant.CHESS960))
+                        ?: ai.findHintMove(boardCopy)
+                } else {
+                    ai.findHintMove(boardCopy)
+                }
             }
             if (hint != null) {
                 hintFrom = hint.from
                 hintTo = hint.to
                 syncGameState(recomputeEval = false)
-                showToast("Savjet: ${hint.from.toAlgebraic()} → ${hint.to.toAlgebraic()}")
+                val source = if (useSf) "Stockfish 19" else "Savjet"
+                showToast("$source: ${hint.from.toAlgebraic()} → ${hint.to.toAlgebraic()}")
             }
         }
     }
@@ -791,8 +823,19 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
         if (recomputeEval) {
             val copy = board.copy()
+            val useSfEval = _uiState.value.settings.showEvalBar &&
+                !_uiState.value.isAiThinking &&
+                stockfish.isAvailable &&
+                (copy.variant == GameVariant.STANDARD || copy.variant == GameVariant.CHESS960)
             viewModelScope.launch {
-                val cp = withContext(Dispatchers.Default) { ai.evaluatePositionCp(copy) }
+                val cp = withContext(Dispatchers.IO) {
+                    if (useSfEval) {
+                        stockfish.evaluatePositionCp(copy, isChess960 = (copy.variant == GameVariant.CHESS960))
+                            ?: ai.evaluatePositionCp(copy)
+                    } else {
+                        ai.evaluatePositionCp(copy)
+                    }
+                }
                 _uiState.value = _uiState.value.copy(evaluationCp = cp)
             }
         }
@@ -1043,5 +1086,6 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         aiJob?.cancel()
         clockJob?.cancel()
+        stockfish.shutdown()
     }
 }

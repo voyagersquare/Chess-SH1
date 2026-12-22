@@ -162,62 +162,94 @@ enum class Difficulty(
     val maxTimeMs: Long,
     val randomBlunderChance: Double,
     val topChoiceWindowCp: Int,
-    val useOpeningBook: Boolean
+    val useOpeningBook: Boolean,
+    val useStockfish: Boolean,
+    val stockfishElo: Int?,
+    val stockfishMoveTimeMs: Long
 ) {
     BEGINNER(
         level = 1,
         title = "Početnik",
-        estimatedElo = "~400",
-        description = "Za učenje pravila i osnovnih poteza.",
+        estimatedElo = "~600",
+        description = "Ugrađeni AI za učenje pravila i prvih partija.",
         searchDepth = 1,
         maxTimeMs = 200L,
-        randomBlunderChance = 0.50,
-        topChoiceWindowCp = 320,
-        useOpeningBook = false
+        randomBlunderChance = 0.48,
+        topChoiceWindowCp = 300,
+        useOpeningBook = false,
+        useStockfish = false,
+        stockfishElo = null,
+        stockfishMoveTimeMs = 0L
     ),
     EASY(
         level = 2,
         title = "Lako",
-        estimatedElo = "~800",
-        description = "Opuštena partija s povremenim previdima.",
+        estimatedElo = "1320",
+        description = "Stockfish 19 ograničen na klupski početni nivo (1320 ELO).",
         searchDepth = 1,
         maxTimeMs = 350L,
-        randomBlunderChance = 0.22,
-        topChoiceWindowCp = 160,
-        useOpeningBook = false
+        randomBlunderChance = 0.20,
+        topChoiceWindowCp = 150,
+        useOpeningBook = false,
+        useStockfish = true,
+        stockfishElo = 1320,
+        stockfishMoveTimeMs = 300L
     ),
     MEDIUM(
         level = 3,
         title = "Srednje",
-        estimatedElo = "~1200",
-        description = "Solidna taktika i dobra igra u središnjici.",
+        estimatedElo = "1650",
+        description = "Stockfish 19 — čvrst i taktički protivnik (1650 ELO).",
         searchDepth = 2,
         maxTimeMs = 700L,
-        randomBlunderChance = 0.06,
-        topChoiceWindowCp = 65,
-        useOpeningBook = true
+        randomBlunderChance = 0.05,
+        topChoiceWindowCp = 60,
+        useOpeningBook = true,
+        useStockfish = true,
+        stockfishElo = 1650,
+        stockfishMoveTimeMs = 450L
     ),
     HARD(
         level = 4,
         title = "Teško",
-        estimatedElo = "~1550",
-        description = "Dublji proračun i kažnjavanje pogrešaka.",
+        estimatedElo = "2100",
+        description = "Stockfish 19 — razina jakog turnirskog igrača (2100 ELO).",
         searchDepth = 3,
         maxTimeMs = 1500L,
         randomBlunderChance = 0.0,
         topChoiceWindowCp = 18,
-        useOpeningBook = true
+        useOpeningBook = true,
+        useStockfish = true,
+        stockfishElo = 2100,
+        stockfishMoveTimeMs = 750L
     ),
     MASTER(
         level = 5,
         title = "Majstor",
-        estimatedElo = "~1850",
-        description = "Najjači ugrađeni motor s brzom pretragom.",
+        estimatedElo = "2600",
+        description = "Stockfish 19 — snaga međunarodnog/velemajstora (2600 ELO).",
         searchDepth = 4,
-        maxTimeMs = 2800L,
+        maxTimeMs = 2400L,
         randomBlunderChance = 0.0,
         topChoiceWindowCp = 0,
-        useOpeningBook = true
+        useOpeningBook = true,
+        useStockfish = true,
+        stockfishElo = 2600,
+        stockfishMoveTimeMs = 1000L
+    ),
+    GRANDMASTER(
+        level = 6,
+        title = "Stockfish MAX",
+        estimatedElo = "~3600+",
+        description = "Najjači motor na svijetu — Stockfish 19 bez ograničenja!",
+        searchDepth = 4,
+        maxTimeMs = 3000L,
+        randomBlunderChance = 0.0,
+        topChoiceWindowCp = 0,
+        useOpeningBook = true,
+        useStockfish = true,
+        stockfishElo = null,
+        stockfishMoveTimeMs = 1400L
     )
 }
 
@@ -387,8 +419,116 @@ data class GameStats(
     val totalGames: Int get() = wins + losses + draws
 }
 
+enum class PieceStyle(
+    val id: String,
+    val title: String,
+    val shortTitle: String,
+    val description: String,
+    val whiteFill: Color,
+    val whiteOutline: Color,
+    val whiteDetail: Color,
+    val whiteShadow: Color,
+    val blackFill: Color,
+    val blackOutline: Color,
+    val blackDetail: Color,
+    val blackShadow: Color,
+    val strokeWidth: Float = 3.2f
+) {
+    CLASSIC(
+        id = "classic",
+        title = "Klasični Staunton",
+        shortTitle = "Klasični",
+        description = "Tradicionalne bjelokosne i crne turnirske figure.",
+        whiteFill = Color(0xFFFFF8EC),
+        whiteOutline = Color(0xFF2B2118),
+        whiteDetail = Color(0xFF3A2E23),
+        whiteShadow = Color(0xFFE2D3BA),
+        blackFill = Color(0xFF23201E),
+        blackOutline = Color(0xFFE0D5C5),
+        blackDetail = Color(0xFFEDE3D4),
+        blackShadow = Color(0xFF141210),
+        strokeWidth = 3.2f
+    ),
+    ROYAL_GOLD(
+        id = "royal_gold",
+        title = "Drvo i zlato",
+        shortTitle = "Zlato",
+        description = "Topli javor i orah s luksuznim zlatnim obrubom.",
+        whiteFill = Color(0xFFF7E2B8),
+        whiteOutline = Color(0xFF6B4817),
+        whiteDetail = Color(0xFF9C6D24),
+        whiteShadow = Color(0xFFDAB97A),
+        blackFill = Color(0xFF3B2414),
+        blackOutline = Color(0xFFE2B45A),
+        blackDetail = Color(0xFFF0C975),
+        blackShadow = Color(0xFF22130A),
+        strokeWidth = 3.4f
+    ),
+    MARBLE(
+        id = "marble",
+        title = "Mramor i bronca",
+        shortTitle = "Mramor",
+        description = "Hladni bijeli mramor protiv patinirane bronce.",
+        whiteFill = Color(0xFFEDF2F4),
+        whiteOutline = Color(0xFF39424E),
+        whiteDetail = Color(0xFF5D6A7A),
+        whiteShadow = Color(0xFFCFD8DF),
+        blackFill = Color(0xFF5A3B2E),
+        blackOutline = Color(0xFFF2D0B8),
+        blackDetail = Color(0xFFE5B391),
+        blackShadow = Color(0xFF382118),
+        strokeWidth = 3.0f
+    ),
+    NEON(
+        id = "neon",
+        title = "Neon Cyber",
+        shortTitle = "Neon",
+        description = "Svjetleći cijan protiv magenta figura za tamne ploče.",
+        whiteFill = Color(0xFF10242E),
+        whiteOutline = Color(0xFF4DF0FF),
+        whiteDetail = Color(0xFF9CF8FF),
+        whiteShadow = Color(0xFF0A1820),
+        blackFill = Color(0xFF2A1024),
+        blackOutline = Color(0xFFFF4FA3),
+        blackDetail = Color(0xFFFF9ECE),
+        blackShadow = Color(0xFF1A0916),
+        strokeWidth = 4.2f
+    ),
+    MINIMAL(
+        id = "minimal",
+        title = "Moderni minimal",
+        shortTitle = "Minimal",
+        description = "Čiste geometrijske siluete u skandinavskom stilu.",
+        whiteFill = Color(0xFFFFFFFF),
+        whiteOutline = Color(0xFF1C1C1C),
+        whiteDetail = Color(0xFF1C1C1C),
+        whiteShadow = Color(0xFFE5E5E5),
+        blackFill = Color(0xFF1A1D21),
+        blackOutline = Color(0xFF1A1D21),
+        blackDetail = Color(0xFF7D8590),
+        blackShadow = Color(0xFF0F1114),
+        strokeWidth = 2.0f
+    ),
+    MEDALLION(
+        id = "medallion",
+        title = "Turnirski medaljoni",
+        shortTitle = "Medaljoni",
+        description = "Klasični gravirani simboli u utisnutim kružnicama.",
+        whiteFill = Color(0xFFFFF4DC),
+        whiteOutline = Color(0xFF4A3622),
+        whiteDetail = Color(0xFF2C1E12),
+        whiteShadow = Color(0xFFE6D2AA),
+        blackFill = Color(0xFF23201E),
+        blackOutline = Color(0xFFD4A359),
+        blackDetail = Color(0xFFF5E6C8),
+        blackShadow = Color(0xFF141210),
+        strokeWidth = 3.2f
+    )
+}
+
 data class GameSettings(
     val boardTheme: BoardTheme = BoardTheme.WOOD,
+    val pieceStyle: PieceStyle = PieceStyle.CLASSIC,
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val showCoordinates: Boolean = true,

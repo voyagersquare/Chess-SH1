@@ -46,6 +46,7 @@ import com.voyagersquare.chess.model.GameSettings
 import com.voyagersquare.chess.model.GameStatus
 import com.voyagersquare.chess.model.Piece
 import com.voyagersquare.chess.model.PieceColor
+import com.voyagersquare.chess.model.PieceStyle
 import com.voyagersquare.chess.model.PieceType
 import com.voyagersquare.chess.ui.theme.GoldAccent
 import com.voyagersquare.chess.ui.theme.IvoryText
@@ -59,6 +60,7 @@ import com.voyagersquare.chess.ui.theme.WinGreen
 @Composable
 fun PromotionDialog(
     color: PieceColor,
+    pieceStyle: PieceStyle = PieceStyle.CLASSIC,
     onSelect: (PieceType) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -97,7 +99,7 @@ fun PromotionDialog(
                                 .padding(horizontal = 8.dp, vertical = 10.dp)
                         ) {
                             Box(modifier = Modifier.size(46.dp)) {
-                                ChessPieceIcon(Piece(pt, color))
+                                ChessPieceIcon(Piece(pt, color), style = pieceStyle)
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(pt.croatianName, color = IvoryText, fontSize = 11.sp)
@@ -244,6 +246,69 @@ fun SettingsDialog(
                                 color = if (selected) IvoryText else MutedText,
                                 fontSize = 10.sp
                             )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Dizajn figura (6 stilova)", color = GoldAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                val pieceChunks = PieceStyle.entries.chunked(3)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pieceChunks.forEach { rowStyles ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowStyles.forEach { style ->
+                                val selected = settings.pieceStyle == style
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) Color(0xFF332A1F) else SurfaceCardAlt)
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) GoldAccent else SurfaceBorder,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable { onUpdate { it.copy(pieceStyle = style) } }
+                                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(settings.boardTheme.darkSquare)
+                                                .padding(2.dp)
+                                        ) {
+                                            ChessPieceIcon(Piece(PieceType.KNIGHT, PieceColor.WHITE), style = style)
+                                        }
+                                        Spacer(Modifier.width(3.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(settings.boardTheme.lightSquare)
+                                                .padding(2.dp)
+                                        ) {
+                                            ChessPieceIcon(Piece(PieceType.QUEEN, PieceColor.BLACK), style = style)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        style.shortTitle,
+                                        color = if (selected) GoldAccent else MutedText,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }

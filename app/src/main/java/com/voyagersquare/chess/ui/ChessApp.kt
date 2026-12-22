@@ -141,6 +141,7 @@ fun ChessApp(vm: ChessViewModel = viewModel()) {
     state.pendingPromotion?.let { pending ->
         PromotionDialog(
             color = pending.color,
+            pieceStyle = state.settings.pieceStyle,
             onSelect = vm::completePromotion,
             onDismiss = vm::cancelPromotion
         )
