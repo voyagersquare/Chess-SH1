@@ -383,7 +383,37 @@ fun HomeScreen(
             )
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // Online play CTA (Lichess.org)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(SurfaceCard)
+                .border(1.2.dp, WinGreen.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .clickable { onNavigate(AppScreen.ONLINE) }
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "🌐 Igraj online (Lichess.org)",
+                    color = WinGreen,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+                Text(
+                    "Besplatni server • pravi igrači, prijatelji i Lichess AI",
+                    color = MutedText,
+                    fontSize = 12.sp
+                )
+            }
+            Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = WinGreen, modifier = Modifier.size(26.dp))
+        }
+
+        Spacer(Modifier.height(12.dp))
 
         // Extra modes: Puzzles & Guide
         Row(

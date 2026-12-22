@@ -1,6 +1,8 @@
 # Keep AndroidX / Compose / Chess-SH1 entry points and ViewModel
 -keep class com.voyagersquare.chess.MainActivity { *; }
 -keep class com.voyagersquare.chess.viewmodel.ChessViewModel { *; }
+-keep class com.voyagersquare.chess.viewmodel.OnlineViewModel { *; }
+-keep class org.json.** { *; }
 -keepclassmembers class * extends androidx.lifecycle.ViewModel {
     <init>(...);
 }

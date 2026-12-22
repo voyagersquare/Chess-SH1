@@ -28,16 +28,22 @@ import com.voyagersquare.chess.ui.components.SettingsDialog
 import com.voyagersquare.chess.ui.screens.GameScreen
 import com.voyagersquare.chess.ui.screens.GuideScreen
 import com.voyagersquare.chess.ui.screens.HomeScreen
+import com.voyagersquare.chess.ui.screens.OnlineScreen
 import com.voyagersquare.chess.ui.screens.PuzzleScreen
 import com.voyagersquare.chess.ui.screens.StatsScreen
 import com.voyagersquare.chess.ui.theme.DangerRed
 import com.voyagersquare.chess.ui.theme.GoldAccent
 import com.voyagersquare.chess.ui.theme.ObsidianBg
 import com.voyagersquare.chess.viewmodel.ChessViewModel
+import com.voyagersquare.chess.viewmodel.OnlineViewModel
 
 @Composable
-fun ChessApp(vm: ChessViewModel = viewModel()) {
+fun ChessApp(
+    vm: ChessViewModel = viewModel(),
+    onlineVm: OnlineViewModel = viewModel()
+) {
     val state by vm.uiState.collectAsState()
+    val onlineState by onlineVm.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
 
@@ -80,6 +86,14 @@ fun ChessApp(vm: ChessViewModel = viewModel()) {
                     onStartGame = { vm.startNewGame() },
                     onResumeGame = vm::resumeSavedGame,
                     onNavigate = vm::navigate,
+                    onOpenSettings = { showSettings = true }
+                )
+
+                AppScreen.ONLINE -> OnlineScreen(
+                    state = onlineState,
+                    settings = state.settings,
+                    vm = onlineVm,
+                    onBack = { vm.navigate(AppScreen.HOME) },
                     onOpenSettings = { showSettings = true }
                 )
 

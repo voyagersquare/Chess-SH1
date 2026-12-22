@@ -131,6 +131,23 @@ class PreferencesManager(context: Context) {
         )
     }
 
+    fun saveLichessAuth(token: String, username: String) {
+        prefs.edit()
+            .putString("lichess_token", token.trim())
+            .putString("lichess_username", username)
+            .apply()
+    }
+
+    fun loadLichessToken(): String = prefs.getString("lichess_token", "") ?: ""
+    fun loadLichessUsername(): String = prefs.getString("lichess_username", "") ?: ""
+
+    fun clearLichessAuth() {
+        prefs.edit()
+            .remove("lichess_token")
+            .remove("lichess_username")
+            .apply()
+    }
+
     fun resetStats() {
         saveStats(GameStats())
         saveSolvedPuzzleIds(emptySet())

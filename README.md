@@ -1,8 +1,16 @@
-# Šah za Android (Chess-SH1) v2.0
+# Šah za Android (Chess-SH1) v2.1
 
-Kompletna, moderna **Šah** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — potpuno na hrvatskom jeziku, **100% offline**, s ugrađenim **Stockfish 19** (ARM64) engineom i **6 dizajna figura**.
+Kompletna, moderna **Šah** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — potpuno na hrvatskom jeziku, s ugrađenim **Stockfish 19** (ARM64) engineom, **6 dizajna figura** i **online igranjem na Lichess.org**!
 
-## Što je novo u v2.0
+## Online igranje (v2.1)
+- **Lichess.org (službeni Board API, HTTPS/NDJSON)** — najveći besplatni šahovski server bez reklama:
+  - Brza igra (seek: `10+0`, `15+10`, `15+15`, `30+0`) za Klasični, Šah960, Kralj brda i Tri šaha
+  - Izazivanje prijatelja po korisničkom imenu (podržava i **Blitz** `3+2`, `5+0`)
+  - Testna partija protiv **Lichess cloud AI**
+  - **Poštena igra:** tijekom online partije Stockfish savjeti, traka procjene i vraćanje poteza automatski su isključeni
+- *(U aplikaciji je dokumentiran i **FICS — freechess.org**, klasični besplatni server koji omogućuje igru i kao gost.)*
+
+## Što je novo od v2.0
 - **Pravi Stockfish 19 engine (ARM64 Universal, GPLv3)** preko UCI protokola:
   - Radi za **Klasični šah** i **Šah960 (Fischer Random)** (uključujući Chess960 UCI rošadu)
   - Podesiva snaga (`UCI_LimitStrength` / `UCI_Elo`) + neograničeni **Stockfish MAX (~3600+ ELO)**

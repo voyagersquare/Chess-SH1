@@ -113,6 +113,14 @@ fun GuideScreen(onBack: () -> Unit) {
                     "U Postavkama možeš birati između 4 teme ploče i 6 dizajna figura (Klasični Staunton, Drvo i zlato, Mramor i bronca, Neon Cyber, Moderni minimal i Turnirski medaljoni)."
             )
             GuideCard(
+                title = "🌐 Online igranje (Lichess.org & FICS)",
+                body = "Aplikacija koristi službeni Lichess.org Board API — potpuno besplatni server bez reklama s milijunima igrača.\n" +
+                    "• Izradi besplatni Lichess token s dozvolom 'board:play' jednim dodirom iz aplikacije.\n" +
+                    "• Podržava brzu igru (10+0, 15+10, 15+15, 30+0), izazivanje prijatelja (uključujući Blitz!) i testnu igru protiv Lichess AI.\n" +
+                    "• Tijekom online partije Stockfish savjeti i traka procjene su automatski isključeni radi poštene igre.\n\n" +
+                    "Drugi poznati besplatni server je FICS (freechess.org) koji dopušta igru i kao gost bez registracije preko telnet protokola."
+            )
+            GuideCard(
                 title = "🌍 Ostale poznate svjetske varijante",
                 body = "Na velikim portalima (Lichess, Chess.com) još postoje i:\n" +
                     "• Crazyhouse: Pojedene figure možeš vraćati na ploču.\n" +

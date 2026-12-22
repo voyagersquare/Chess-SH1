@@ -394,7 +394,7 @@ enum class BoardTheme(
 }
 
 enum class AppScreen {
-    HOME, GAME, PUZZLES, GUIDE, STATS
+    HOME, GAME, ONLINE, PUZZLES, GUIDE, STATS
 }
 
 data class ChessPuzzle(
