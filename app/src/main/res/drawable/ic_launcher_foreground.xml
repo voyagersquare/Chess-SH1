@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle chessboard diamond accent -->
+    <path
+        android:fillColor="#2A241E"
+        android:pathData="M24,24 h30 v30 h-30 z M54,54 h30 v30 h-30 z" />
+    <!-- Stylized chess knight silhouette -->
+    <path
+        android:fillColor="#F0D9B5"
+        android:strokeColor="#D4A359"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:pathData="M34,82 L74,82 L74,76 C74,72 69,69 65,67 C64,58 68,46 66,36 C65,30 59,25 53,24 L51,19 L46,24 C41,25 36,30 34,36 L29,44 C28,46 30,49 33,49 L39,47 C42,46 45,45 47,46 C44,52 38,56 36,63 L34,76 Z" />
+    <!-- Eye dot -->
+    <path
+        android:fillColor="#1B1917"
+        android:pathData="M42,35 a2.2,2.2 0 1,0 0.1,0 z" />
+</vector>

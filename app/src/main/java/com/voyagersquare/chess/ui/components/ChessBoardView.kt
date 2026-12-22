@@ -1,0 +1,320 @@
+package com.voyagersquare.chess.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.voyagersquare.chess.engine.ChessBoard
+import com.voyagersquare.chess.model.BoardTheme
+import com.voyagersquare.chess.model.GameVariant
+import com.voyagersquare.chess.model.Piece
+import com.voyagersquare.chess.model.Square
+import com.voyagersquare.chess.viewmodel.BoardSnapshot
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+@Composable
+fun ChessBoardView(
+    snapshot: BoardSnapshot,
+    theme: BoardTheme,
+    showCoordinates: Boolean,
+    showLegalMoves: Boolean,
+    onSquareTapped: (Square) -> Unit,
+    onPieceDragged: (Square, Square) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var draggingFrom by remember { mutableStateOf(Square.NONE) }
+    var draggingPiece by remember { mutableStateOf<Piece?>(null) }
+    var dragPos by remember { mutableStateOf(Offset.Zero) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .aspectRatio(1f)
+            .shadow(10.dp, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF2B221B))
+            .border(2.5.dp, Color(0xFF4A3B2E), RoundedCornerShape(10.dp))
+            .padding(3.dp)
+    ) {
+        val boardSizePx = constraints.maxWidth.toFloat() - 6f
+        val sqPx = boardSizePx / 8f
+        val sqDp = (maxWidth - 6.dp) / 8f
+
+        fun offsetToSquare(offset: Offset): Square? {
+            if (sqPx <= 0f) return null
+            val col = (offset.x / sqPx).toInt()
+            val row = (offset.y / sqPx).toInt()
+            if (col !in 0..7 || row !in 0..7) return null
+            val file = if (snapshot.isFlipped) 7 - col else col
+            val rank = if (snapshot.isFlipped) row else 7 - row
+            return Square.of(file, rank)
+        }
+
+        fun squareCenter(sq: Square, cell: Float): Offset {
+            val col = if (snapshot.isFlipped) 7 - sq.file else sq.file
+            val row = if (snapshot.isFlipped) sq.rank else 7 - sq.rank
+            return Offset((col + 0.5f) * cell, (row + 0.5f) * cell)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(7.dp))
+                .pointerInput(snapshot.isFlipped, snapshot.turn) {
+                    detectTapGestures { pos ->
+                        offsetToSquare(pos)?.let(onSquareTapped)
+                    }
+                }
+                .pointerInput(snapshot.isFlipped, snapshot.turn, snapshot.pieces) {
+                    detectDragGestures(
+                        onDragStart = { start ->
+                            val sq = offsetToSquare(start)
+                            if (sq != null) {
+                                val p = snapshot.pieces.getOrNull(sq.index)
+                                if (p != null && p.color == snapshot.turn) {
+                                    draggingFrom = sq
+                                    draggingPiece = p
+                                    dragPos = start
+                                    onSquareTapped(sq)
+                                }
+                            }
+                        },
+                        onDrag = { change, _ ->
+                            if (draggingFrom.isValid()) {
+                                change.consume()
+                                dragPos = change.position
+                            }
+                        },
+                        onDragEnd = {
+                            if (draggingFrom.isValid()) {
+                                val target = offsetToSquare(dragPos)
+                                if (target != null && target != draggingFrom) {
+                                    onPieceDragged(draggingFrom, target)
+                                }
+                            }
+                            draggingFrom = Square.NONE
+                            draggingPiece = null
+                        },
+                        onDragCancel = {
+                            draggingFrom = Square.NONE
+                            draggingPiece = null
+                        }
+                    )
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cell = size.width / 8f
+
+                for (row in 0..7) {
+                    for (col in 0..7) {
+                        val file = if (snapshot.isFlipped) 7 - col else col
+                        val rank = if (snapshot.isFlipped) row else 7 - row
+                        val sq = Square.of(file, rank)
+                        val isLight = sq.isLightSquare()
+                        val topLeft = Offset(col * cell, row * cell)
+
+                        val isLastMove = sq == snapshot.lastMoveFrom || sq == snapshot.lastMoveTo
+                        val baseColor = when {
+                            isLastMove -> if (isLight) theme.lastMoveLight else theme.lastMoveDark
+                            isLight -> theme.lightSquare
+                            else -> theme.darkSquare
+                        }
+                        drawRect(color = baseColor, topLeft = topLeft, size = Size(cell, cell))
+
+                        // King of the Hill center square border accent
+                        if (snapshot.variant == GameVariant.KING_OF_THE_HILL && sq.index in ChessBoard.HILL_SQUARES) {
+                            drawRect(
+                                color = Color(0x55FFD54F),
+                                topLeft = topLeft,
+                                size = Size(cell, cell)
+                            )
+                            drawRect(
+                                color = Color(0xAAD4A359),
+                                topLeft = Offset(topLeft.x + 2f, topLeft.y + 2f),
+                                size = Size(cell - 4f, cell - 4f),
+                                style = Stroke(width = cell * 0.045f)
+                            )
+                        }
+
+                        // Selected square highlight
+                        if (sq == snapshot.selectedSquare) {
+                            drawRect(color = theme.selectedSquare, topLeft = topLeft, size = Size(cell, cell))
+                        }
+
+                        // Check radial danger glow
+                        if (sq == snapshot.checkKingSquare) {
+                            val center = Offset(topLeft.x + cell / 2f, topLeft.y + cell / 2f)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0xEEFF2D2D), Color(0x88CC0000), Color.Transparent),
+                                    center = center,
+                                    radius = cell * 0.62f
+                                ),
+                                radius = cell * 0.62f,
+                                center = center
+                            )
+                        }
+
+                        // Legal move indicators
+                        if (showLegalMoves && sq in snapshot.legalTargets) {
+                            val center = Offset(topLeft.x + cell / 2f, topLeft.y + cell / 2f)
+                            if (sq in snapshot.captureTargets) {
+                                drawCircle(
+                                    color = Color(0x55000000),
+                                    radius = cell * 0.43f,
+                                    center = center,
+                                    style = Stroke(width = cell * 0.095f)
+                                )
+                            } else {
+                                drawCircle(
+                                    color = Color(0x4A181410),
+                                    radius = cell * 0.165f,
+                                    center = center
+                                )
+                            }
+                        }
+
+                        // Coordinates (rank on left edge, file on bottom edge)
+                        if (showCoordinates) {
+                            val coordColor = (if (isLight) theme.coordOnLight else theme.coordOnDark).toArgb()
+                            val paint = android.graphics.Paint().apply {
+                                color = coordColor
+                                textSize = cell * 0.21f
+                                isFakeBoldText = true
+                                isAntiAlias = true
+                            }
+                            if (col == 0) {
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    "${rank + 1}",
+                                    topLeft.x + cell * 0.07f,
+                                    topLeft.y + cell * 0.24f,
+                                    paint
+                                )
+                            }
+                            if (row == 7) {
+                                val fileText = "${'a' + file}"
+                                val w = paint.measureText(fileText)
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    fileText,
+                                    topLeft.x + cell - w - cell * 0.07f,
+                                    topLeft.y + cell - cell * 0.08f,
+                                    paint
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Draw pieces on board
+                for (idx in 0..63) {
+                    val piece = snapshot.pieces[idx] ?: continue
+                    val sq = Square(idx)
+                    if (sq == draggingFrom) continue
+                    val col = if (snapshot.isFlipped) 7 - sq.file else sq.file
+                    val row = if (snapshot.isFlipped) sq.rank else 7 - sq.rank
+                    val pieceSize = cell * 0.90f
+                    val pad = (cell - pieceSize) / 2f
+
+                    drawContext.canvas.save()
+                    drawContext.canvas.translate(col * cell + pad, row * cell + pad)
+                    val s = pieceSize / 100f
+                    drawContext.canvas.scale(s, s)
+                    drawPieceNormalized(piece)
+                    drawContext.canvas.restore()
+                }
+
+                // Hint arrow overlay
+                if (snapshot.hintFrom.isValid() && snapshot.hintTo.isValid()) {
+                    val fromCenter = squareCenter(snapshot.hintFrom, cell)
+                    val toCenter = squareCenter(snapshot.hintTo, cell)
+                    drawHintArrow(fromCenter, toCenter, cell)
+                }
+            }
+
+            // Floating dragged piece slightly enlarged under finger
+            val dpPiece = draggingPiece
+            if (draggingFrom.isValid() && dpPiece != null) {
+                val floatSizeDp = sqDp * 1.18f
+                ChessPieceIcon(
+                    piece = dpPiece,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = (dragPos.x - (sqPx * 0.59f)).roundToInt(),
+                                y = (dragPos.y - (sqPx * 0.85f)).roundToInt()
+                            )
+                        }
+                        .size(floatSizeDp)
+                )
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawPieceNormalized(piece: Piece) {
+    drawChessPieceAt100(piece)
+}
+
+private fun DrawScope.drawHintArrow(from: Offset, to: Offset, cell: Float) {
+    val arrowColor = Color(0xCC36B37E)
+    val dx = to.x - from.x
+    val dy = to.y - from.y
+    val angle = atan2(dy, dx)
+    val headLen = cell * 0.36f
+    val shaftEnd = Offset(
+        to.x - cos(angle) * (headLen * 0.65f),
+        to.y - sin(angle) * (headLen * 0.65f)
+    )
+    drawLine(
+        color = arrowColor,
+        start = from,
+        end = shaftEnd,
+        strokeWidth = cell * 0.16f,
+        cap = StrokeCap.Round
+    )
+    val arrowHead = Path().apply {
+        moveTo(to.x, to.y)
+        lineTo(
+            to.x - cos(angle - 0.55f) * headLen,
+            to.y - sin(angle - 0.55f) * headLen
+        )
+        lineTo(
+            to.x - cos(angle + 0.55f) * headLen,
+            to.y - sin(angle + 0.55f) * headLen
+        )
+        close()
+    }
+    drawPath(arrowHead, color = arrowColor)
+}

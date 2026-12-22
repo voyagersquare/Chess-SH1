@@ -1,0 +1,156 @@
+package com.voyagersquare.chess
+
+import com.voyagersquare.chess.engine.ChessBoard
+import com.voyagersquare.chess.model.GameStatus
+import com.voyagersquare.chess.model.GameVariant
+import com.voyagersquare.chess.model.PieceColor
+import com.voyagersquare.chess.model.PieceType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChessBoardTest {
+
+    @Test
+    fun standardStartposPerft() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertEquals(20L, board.perft(1))
+        assertEquals(400L, board.perft(2))
+        assertEquals(8902L, board.perft(3))
+    }
+
+    @Test
+    fun kiwipetePerft() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"))
+        assertEquals(48L, board.perft(1))
+        assertEquals(2039L, board.perft(2))
+    }
+
+    @Test
+    fun enPassantCaptureAndPinRule() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen("8/8/8/4pP2/8/8/8/4K2k w - e6 0 1"))
+        val rec = board.applyUciMove("f5e6")
+        assertNotNull(rec)
+        assertTrue(rec!!.move.isEnPassant)
+        assertEquals("fxe6", rec.san)
+        assertEquals("e6", rec.move.to.toAlgebraic())
+        assertEquals(null, board.pieceAt(4, 4)) // e5 captured pawn gone!
+    }
+
+    @Test
+    fun enPassantIllegalWhenExposingOwnKing() {
+        // Horizontal rook pin: White king a5, White pawn d5, Black pawn e5 (just double-pushed), Black rook h5
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen("8/8/8/K2Pp2r/8/8/8/7k w - e6 0 1"))
+        val legal = board.generateLegalMoves()
+        assertFalse(legal.any { it.isEnPassant })
+    }
+
+    @Test
+    fun castlingBlockedThroughCheck() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen("4k3/8/8/8/8/8/5r2/R3K2R w KQ - 0 1"))
+        val legal = board.generateLegalMoves()
+        assertFalse("Cannot castle kingside through f1 attacked by rook", legal.any { it.isCastleKingSide })
+        assertTrue("Can still castle queenside", legal.any { it.isCastleQueenSide })
+    }
+
+    @Test
+    fun pawnPromotionToAllFourPieces() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen("6k1/P7/8/8/8/8/8/6K1 w - - 0 1"))
+        val promos = board.generateLegalMoves().filter { it.from.toAlgebraic() == "a7" }
+        assertEquals(4, promos.size)
+        assertEquals(setOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT), promos.map { it.promotion }.toSet())
+    }
+
+    @Test
+    fun stalemateDetected() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"))
+        assertEquals(GameStatus.Stalemate, board.evaluateStatus())
+    }
+
+    @Test
+    fun insufficientMaterialCases() {
+        val b1 = ChessBoard()
+        b1.loadFen("4k3/8/8/8/8/8/8/4K3 w - - 0 1")
+        assertTrue(b1.isInsufficientMaterial())
+
+        val b2 = ChessBoard()
+        b2.loadFen("4k3/8/8/8/8/8/4B3/4K3 w - - 0 1")
+        assertTrue(b2.isInsufficientMaterial())
+
+        val b3 = ChessBoard()
+        b3.loadFen("4k3/8/8/8/8/8/4N3/4K3 w - - 0 1")
+        assertTrue(b3.isInsufficientMaterial())
+
+        val b4 = ChessBoard()
+        b4.loadFen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")
+        assertFalse(b4.isInsufficientMaterial())
+    }
+
+    @Test
+    fun threefoldRepetitionDetected() {
+        val board = ChessBoard()
+        board.applyUciMove("g1f3")
+        board.applyUciMove("g8f6")
+        board.applyUciMove("f3g1")
+        board.applyUciMove("f6g8")
+        assertEquals(2, board.repetitionCount())
+        board.applyUciMove("g1f3")
+        board.applyUciMove("g8f6")
+        board.applyUciMove("f3g1")
+        board.applyUciMove("f6g8")
+        assertEquals(3, board.repetitionCount())
+        assertEquals(GameStatus.ThreefoldRepetition, board.evaluateStatus())
+    }
+
+    @Test
+    fun chess960AllPositionsValid() {
+        for (seed in 0 until 960) {
+            val rank = ChessBoard.generateChess960BackRank(seed)
+            assertEquals(8, rank.size)
+            assertEquals(1, rank.count { it == PieceType.KING })
+            assertEquals(1, rank.count { it == PieceType.QUEEN })
+            assertEquals(2, rank.count { it == PieceType.ROOK })
+            assertEquals(2, rank.count { it == PieceType.BISHOP })
+            assertEquals(2, rank.count { it == PieceType.KNIGHT })
+
+            val bishopFiles = rank.indices.filter { rank[it] == PieceType.BISHOP }
+            assertEquals("Bishops must be on opposite colors for seed $seed", 1, (bishopFiles[0] + bishopFiles[1]) % 2)
+
+            val rookFiles = rank.indices.filter { rank[it] == PieceType.ROOK }
+            val kingFile = rank.indexOf(PieceType.KING)
+            assertTrue("King must be between rooks for seed $seed", kingFile > rookFiles[0] && kingFile < rookFiles[1])
+        }
+    }
+
+    @Test
+    fun kingOfTheHillVictory() {
+        val board = ChessBoard(GameVariant.KING_OF_THE_HILL)
+        assertTrue(board.loadFen("6k1/8/8/8/8/4K3/8/8 w - - 0 1"))
+        board.applyUciMove("e3e4")
+        assertEquals(GameStatus.HillVictory(PieceColor.WHITE), board.evaluateStatus())
+    }
+
+    @Test
+    fun threeCheckVictory() {
+        val board = ChessBoard(GameVariant.THREE_CHECK)
+        assertTrue(board.loadFen("4k3/8/8/8/8/8/R7/6K1 w - - 0 1 +2+0"))
+        assertNotNull(board.applyUciMove("a2e2"))
+        assertEquals(GameStatus.ThreeCheckVictory(PieceColor.WHITE), board.evaluateStatus())
+    }
+
+    @Test
+    fun fenRoundTrip() {
+        val fen = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen(fen))
+        assertEquals(fen, board.toFen())
+    }
+}

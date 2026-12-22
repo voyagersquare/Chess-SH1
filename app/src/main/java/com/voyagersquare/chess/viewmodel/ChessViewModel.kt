@@ -1,0 +1,1047 @@
+package com.voyagersquare.chess.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.voyagersquare.chess.audio.SoundManager
+import com.voyagersquare.chess.data.PreferencesManager
+import com.voyagersquare.chess.data.SavedGame
+import com.voyagersquare.chess.engine.ChessAI
+import com.voyagersquare.chess.engine.ChessBoard
+import com.voyagersquare.chess.engine.ChessPuzzles
+import com.voyagersquare.chess.model.AppScreen
+import com.voyagersquare.chess.model.ChessPuzzle
+import com.voyagersquare.chess.model.Difficulty
+import com.voyagersquare.chess.model.GameMode
+import com.voyagersquare.chess.model.GameSettings
+import com.voyagersquare.chess.model.GameStats
+import com.voyagersquare.chess.model.GameStatus
+import com.voyagersquare.chess.model.GameVariant
+import com.voyagersquare.chess.model.Move
+import com.voyagersquare.chess.model.MoveRecord
+import com.voyagersquare.chess.model.Piece
+import com.voyagersquare.chess.model.PieceColor
+import com.voyagersquare.chess.model.PieceType
+import com.voyagersquare.chess.model.PlayerColorChoice
+import com.voyagersquare.chess.model.Square
+import com.voyagersquare.chess.model.TimeControl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
+
+data class PendingPromotion(val from: Square, val to: Square, val color: PieceColor)
+
+data class BoardSnapshot(
+    val pieces: List<Piece?>,
+    val turn: PieceColor,
+    val selectedSquare: Square,
+    val legalTargets: Set<Square>,
+    val captureTargets: Set<Square>,
+    val lastMoveFrom: Square,
+    val lastMoveTo: Square,
+    val checkKingSquare: Square,
+    val hintFrom: Square,
+    val hintTo: Square,
+    val isFlipped: Boolean,
+    val variant: GameVariant
+)
+
+data class ChessUiState(
+    val screen: AppScreen = AppScreen.HOME,
+    // Setup choices on Home
+    val selectedVariant: GameVariant = GameVariant.STANDARD,
+    val selectedMode: GameMode = GameMode.VS_AI,
+    val selectedDifficulty: Difficulty = Difficulty.MEDIUM,
+    val selectedTimeControl: TimeControl = TimeControl.RAPID_10_0,
+    val selectedColorChoice: PlayerColorChoice = PlayerColorChoice.WHITE,
+    val hasSavedGame: Boolean = false,
+    // Active Game State
+    val activeVariant: GameVariant = GameVariant.STANDARD,
+    val activeMode: GameMode = GameMode.VS_AI,
+    val activeDifficulty: Difficulty = Difficulty.MEDIUM,
+    val activeTimeControl: TimeControl = TimeControl.RAPID_10_0,
+    val playerColor: PieceColor = PieceColor.WHITE,
+    val status: GameStatus = GameStatus.InProgress,
+    val boardSnapshot: BoardSnapshot = emptyBoardSnapshot(),
+    val moveHistory: List<MoveRecord> = emptyList(),
+    val viewingMoveIndex: Int = -1, // -1 means live latest position
+    val whiteCaptured: List<Piece> = emptyList(),
+    val blackCaptured: List<Piece> = emptyList(),
+    val materialBalance: Int = 0,
+    val evaluationCp: Int = 0,
+    val whiteChecksGiven: Int = 0,
+    val blackChecksGiven: Int = 0,
+    val whiteTimeMs: Long = 600_000L,
+    val blackTimeMs: Long = 600_000L,
+    val clockRunning: Boolean = false,
+    val isAiThinking: Boolean = false,
+    val canClaimDraw: Boolean = false,
+    val claimDrawReason: String? = null,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val pendingPromotion: PendingPromotion? = null,
+    val showGameOverDialog: Boolean = false,
+    val fenString: String = ChessBoard.STANDARD_START_FEN,
+    val pgnString: String = "",
+    // Puzzle Trainer State
+    val puzzleIndex: Int = 0,
+    val activePuzzle: ChessPuzzle = ChessPuzzles.ALL.first(),
+    val puzzleStep: Int = 0,
+    val puzzleFeedback: String = "",
+    val puzzleSolvedCurrent: Boolean = false,
+    val puzzleShowHint: Boolean = false,
+    val puzzleWrongFlash: Boolean = false,
+    val solvedPuzzleIds: Set<String> = emptySet(),
+    val puzzleBoardSnapshot: BoardSnapshot = emptyBoardSnapshot(),
+    // Settings & Stats
+    val settings: GameSettings = GameSettings(),
+    val stats: GameStats = GameStats(),
+    val toastMessage: String? = null
+)
+
+private fun emptyBoardSnapshot(): BoardSnapshot = BoardSnapshot(
+    pieces = List(64) { null },
+    turn = PieceColor.WHITE,
+    selectedSquare = Square.NONE,
+    legalTargets = emptySet(),
+    captureTargets = emptySet(),
+    lastMoveFrom = Square.NONE,
+    lastMoveTo = Square.NONE,
+    checkKingSquare = Square.NONE,
+    hintFrom = Square.NONE,
+    hintTo = Square.NONE,
+    isFlipped = false,
+    variant = GameVariant.STANDARD
+)
+
+class ChessViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs = PreferencesManager(application)
+    private val sound = SoundManager(application)
+    private val ai = ChessAI()
+
+    private var board = ChessBoard(GameVariant.STANDARD)
+    private var startFen: String = ChessBoard.STANDARD_START_FEN
+    private var redoStack = ArrayList<Move>()
+    private var selectedSquare: Square = Square.NONE
+    private var currentLegalFromSelected: List<Move> = emptyList()
+    private var hintFrom: Square = Square.NONE
+    private var hintTo: Square = Square.NONE
+    private var isFlipped: Boolean = false
+    private var viewingMoveIndex: Int = -1
+    private var aiJob: Job? = null
+    private var clockJob: Job? = null
+    private var recordedStatsForGame = false
+
+    // Puzzle state
+    private var puzzleBoard = ChessBoard(GameVariant.STANDARD)
+    private var puzzleSelectedSquare: Square = Square.NONE
+    private var puzzleLegalFromSelected: List<Move> = emptyList()
+    private var puzzleHintFrom: Square = Square.NONE
+    private var puzzleHintTo: Square = Square.NONE
+
+    private val _uiState = MutableStateFlow(ChessUiState())
+    val uiState: StateFlow<ChessUiState> = _uiState.asStateFlow()
+
+    init {
+        val loadedSettings = prefs.loadSettings()
+        sound.soundEnabled = loadedSettings.soundEnabled
+        sound.hapticsEnabled = loadedSettings.hapticsEnabled
+        val loadedStats = prefs.loadStats()
+        val solvedIds = prefs.loadSolvedPuzzleIds()
+        val saved = prefs.loadSavedGame()
+
+        _uiState.value = _uiState.value.copy(
+            settings = loadedSettings,
+            stats = loadedStats,
+            solvedPuzzleIds = solvedIds,
+            hasSavedGame = saved != null,
+            boardSnapshot = makeSnapshot(board, selectedSquare, currentLegalFromSelected, hintFrom, hintTo, isFlipped)
+        )
+        loadPuzzle(0)
+    }
+
+    // --- Navigation ---
+    fun navigate(screen: AppScreen) {
+        if (screen != AppScreen.GAME) {
+            stopClock()
+        } else if (_uiState.value.activeTimeControl.hasClock && !_uiState.value.status.isGameOver && board.moveHistory.isNotEmpty()) {
+            startClock()
+        }
+        _uiState.value = _uiState.value.copy(screen = screen)
+    }
+
+    // --- Home Setup Options ---
+    fun selectVariant(variant: GameVariant) {
+        _uiState.value = _uiState.value.copy(selectedVariant = variant)
+    }
+
+    fun selectMode(mode: GameMode) {
+        _uiState.value = _uiState.value.copy(selectedMode = mode)
+    }
+
+    fun selectDifficulty(difficulty: Difficulty) {
+        _uiState.value = _uiState.value.copy(selectedDifficulty = difficulty)
+    }
+
+    fun selectTimeControl(timeControl: TimeControl) {
+        _uiState.value = _uiState.value.copy(selectedTimeControl = timeControl)
+    }
+
+    fun selectColorChoice(choice: PlayerColorChoice) {
+        _uiState.value = _uiState.value.copy(selectedColorChoice = choice)
+    }
+
+    fun startNewGame(
+        variant: GameVariant = _uiState.value.selectedVariant,
+        mode: GameMode = _uiState.value.selectedMode,
+        difficulty: Difficulty = _uiState.value.selectedDifficulty,
+        timeControl: TimeControl = _uiState.value.selectedTimeControl,
+        colorChoice: PlayerColorChoice = _uiState.value.selectedColorChoice,
+        customFen: String? = null
+    ) {
+        aiJob?.cancel()
+        stopClock()
+
+        board = ChessBoard(variant)
+        if (!customFen.isNullOrBlank()) {
+            val ok = board.loadFen(customFen)
+            if (!ok) {
+                board = ChessBoard(variant)
+                showToast("Neispravan FEN zapis — pokrenuta početna pozicija.")
+            }
+        }
+        startFen = board.toFen()
+        redoStack.clear()
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        hintFrom = Square.NONE
+        hintTo = Square.NONE
+        viewingMoveIndex = -1
+        recordedStatsForGame = false
+
+        val resolvedPlayerColor = when (colorChoice) {
+            PlayerColorChoice.WHITE -> PieceColor.WHITE
+            PlayerColorChoice.BLACK -> PieceColor.BLACK
+            PlayerColorChoice.RANDOM -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+        }
+
+        isFlipped = (mode == GameMode.VS_AI && resolvedPlayerColor == PieceColor.BLACK)
+
+        val initMs = timeControl.initialSeconds * 1000L
+        _uiState.value = _uiState.value.copy(
+            screen = AppScreen.GAME,
+            activeVariant = variant,
+            activeMode = mode,
+            activeDifficulty = difficulty,
+            activeTimeControl = timeControl,
+            playerColor = resolvedPlayerColor,
+            whiteTimeMs = initMs,
+            blackTimeMs = initMs,
+            clockRunning = false,
+            isAiThinking = false,
+            pendingPromotion = null,
+            showGameOverDialog = false,
+            hasSavedGame = true
+        )
+
+        syncGameState()
+        persistCurrentGame()
+
+        if (mode == GameMode.VS_AI && board.turn != resolvedPlayerColor && !board.evaluateStatus().isGameOver) {
+            triggerAiMove()
+        }
+    }
+
+    fun resumeSavedGame() {
+        val saved = prefs.loadSavedGame() ?: run {
+            showToast("Nema spremljene partije.")
+            return
+        }
+        aiJob?.cancel()
+        stopClock()
+
+        board = ChessBoard(saved.variant)
+        board.loadFen(saved.startFen)
+        startFen = saved.startFen
+        for (uci in saved.movesUci) {
+            board.applyUciMove(uci)
+        }
+        redoStack.clear()
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        hintFrom = Square.NONE
+        hintTo = Square.NONE
+        viewingMoveIndex = -1
+        recordedStatsForGame = false
+        isFlipped = (saved.mode == GameMode.VS_AI && saved.playerColor == PieceColor.BLACK)
+
+        _uiState.value = _uiState.value.copy(
+            screen = AppScreen.GAME,
+            activeVariant = saved.variant,
+            activeMode = saved.mode,
+            activeDifficulty = saved.difficulty,
+            activeTimeControl = saved.timeControl,
+            playerColor = saved.playerColor,
+            whiteTimeMs = saved.whiteTimeMs,
+            blackTimeMs = saved.blackTimeMs,
+            pendingPromotion = null,
+            showGameOverDialog = false
+        )
+
+        syncGameState()
+        val st = board.evaluateStatus()
+        if (!st.isGameOver && saved.timeControl.hasClock && board.moveHistory.isNotEmpty()) {
+            startClock()
+        }
+        if (!st.isGameOver && saved.mode == GameMode.VS_AI && board.turn != saved.playerColor) {
+            triggerAiMove()
+        }
+    }
+
+    // --- Board Interaction (Game) ---
+    fun onSquareTapped(sq: Square) {
+        val st = _uiState.value
+        if (st.status.isGameOver || st.isAiThinking || st.pendingPromotion != null) return
+        if (viewingMoveIndex != -1) {
+            // Return to live position on tap
+            viewingMoveIndex = -1
+            syncGameState()
+            return
+        }
+        if (st.activeMode == GameMode.VS_AI && board.turn != st.playerColor) return
+
+        // Try completing a move if a legal target was tapped
+        if (selectedSquare.isValid()) {
+            val matching = currentLegalFromSelected.filter { it.to == sq }
+            if (matching.isNotEmpty()) {
+                attemptMove(selectedSquare, sq, matching)
+                return
+            }
+        }
+
+        // Select own piece
+        val piece = board.pieceAt(sq)
+        if (piece != null && piece.color == board.turn) {
+            selectedSquare = sq
+            currentLegalFromSelected = board.legalMovesFrom(sq)
+        } else {
+            selectedSquare = Square.NONE
+            currentLegalFromSelected = emptyList()
+        }
+        syncGameState(recomputeEval = false)
+    }
+
+    fun onPieceDragged(from: Square, to: Square) {
+        val st = _uiState.value
+        if (st.status.isGameOver || st.isAiThinking || st.pendingPromotion != null || viewingMoveIndex != -1) return
+        if (st.activeMode == GameMode.VS_AI && board.turn != st.playerColor) return
+        if (from == to) return
+
+        val moves = board.legalMovesFrom(from).filter { it.to == to }
+        if (moves.isNotEmpty()) {
+            attemptMove(from, to, moves)
+        }
+    }
+
+    private fun attemptMove(from: Square, to: Square, matchingMoves: List<Move>) {
+        if (matchingMoves.any { it.promotion != null }) {
+            _uiState.value = _uiState.value.copy(
+                pendingPromotion = PendingPromotion(from, to, board.turn)
+            )
+            return
+        }
+        executeMove(matchingMoves.first())
+    }
+
+    fun completePromotion(pieceType: PieceType) {
+        val pending = _uiState.value.pendingPromotion ?: return
+        _uiState.value = _uiState.value.copy(pendingPromotion = null)
+        val move = board.legalMovesFrom(pending.from).firstOrNull {
+            it.to == pending.to && it.promotion == pieceType
+        } ?: return
+        executeMove(move)
+    }
+
+    fun cancelPromotion() {
+        _uiState.value = _uiState.value.copy(pendingPromotion = null)
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        syncGameState(recomputeEval = false)
+    }
+
+    private fun executeMove(move: Move) {
+        val moverColor = board.turn
+        val record = board.applyMove(move) ?: return
+        redoStack.clear()
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        hintFrom = Square.NONE
+        hintTo = Square.NONE
+        viewingMoveIndex = -1
+
+        // Apply Fischer increment to the player who just moved
+        val tc = _uiState.value.activeTimeControl
+        if (tc.hasClock && tc.incrementSeconds > 0 && board.moveHistory.size >= 1) {
+            val incMs = tc.incrementSeconds * 1000L
+            if (moverColor == PieceColor.WHITE) {
+                _uiState.value = _uiState.value.copy(whiteTimeMs = _uiState.value.whiteTimeMs + incMs)
+            } else {
+                _uiState.value = _uiState.value.copy(blackTimeMs = _uiState.value.blackTimeMs + incMs)
+            }
+        }
+
+        val status = board.evaluateStatus()
+        when {
+            status.isGameOver -> {
+                stopClock()
+                val win = status.winner == null || status.winner == _uiState.value.playerColor
+                sound.playGameOver(win)
+                handleGameOverStats(status)
+                prefs.clearSavedGame()
+                _uiState.value = _uiState.value.copy(showGameOverDialog = true, hasSavedGame = false)
+            }
+            record.isCheck -> sound.playCheck()
+            move.isCastle -> sound.playCastle()
+            record.captured != null -> sound.playCapture()
+            else -> sound.playMove()
+        }
+
+        // Auto-flip in 2-player local mode if enabled
+        if (!status.isGameOver && _uiState.value.activeMode == GameMode.LOCAL_2P && _uiState.value.settings.autoFlipIn2P) {
+            isFlipped = board.turn == PieceColor.BLACK
+        }
+
+        if (!status.isGameOver && tc.hasClock) {
+            startClock()
+        }
+
+        syncGameState()
+        if (!status.isGameOver) {
+            persistCurrentGame()
+        }
+
+        if (!status.isGameOver && _uiState.value.activeMode == GameMode.VS_AI && board.turn != _uiState.value.playerColor) {
+            triggerAiMove()
+        }
+    }
+
+    private fun triggerAiMove() {
+        aiJob?.cancel()
+        val difficulty = _uiState.value.activeDifficulty
+        val snapshotBoard = board.copy()
+        _uiState.value = _uiState.value.copy(isAiThinking = true)
+
+        aiJob = viewModelScope.launch {
+            val startMs = System.currentTimeMillis()
+            val bestMove = withContext(Dispatchers.Default) {
+                ai.findBestMove(snapshotBoard, difficulty)
+            }
+            // Short natural delay so moves feel fluid instead of jarring instant jumps
+            val elapsed = System.currentTimeMillis() - startMs
+            val minThink = if (difficulty.level <= 2) 320L else 180L
+            if (elapsed < minThink) delay(minThink - elapsed)
+
+            _uiState.value = _uiState.value.copy(isAiThinking = false)
+            if (bestMove != null && !board.evaluateStatus().isGameOver && board.turn != _uiState.value.playerColor) {
+                executeMove(bestMove)
+            }
+        }
+    }
+
+    // --- Game Actions ---
+    fun undoMove() {
+        if (board.moveHistory.isEmpty()) return
+        aiJob?.cancel()
+        _uiState.value = _uiState.value.copy(isAiThinking = false, pendingPromotion = null, showGameOverDialog = false)
+
+        if (_uiState.value.activeMode == GameMode.VS_AI) {
+            // Undo back to player's turn (usually 2 plies)
+            val undone1 = board.undoLastMove() ?: return
+            redoStack.add(undone1.move)
+            if (board.turn != _uiState.value.playerColor && board.moveHistory.isNotEmpty()) {
+                val undone2 = board.undoLastMove()
+                if (undone2 != null) redoStack.add(undone2.move)
+            }
+        } else {
+            val undone = board.undoLastMove() ?: return
+            redoStack.add(undone.move)
+            if (_uiState.value.settings.autoFlipIn2P && _uiState.value.activeMode == GameMode.LOCAL_2P) {
+                isFlipped = board.turn == PieceColor.BLACK
+            }
+        }
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        hintFrom = Square.NONE
+        hintTo = Square.NONE
+        viewingMoveIndex = -1
+        recordedStatsForGame = false
+        syncGameState()
+        persistCurrentGame()
+    }
+
+    fun redoMove() {
+        if (redoStack.isEmpty() || _uiState.value.isAiThinking) return
+        val next = redoStack.removeAt(redoStack.lastIndex)
+        board.applyMove(next)
+        if (_uiState.value.activeMode == GameMode.VS_AI && board.turn != _uiState.value.playerColor && redoStack.isNotEmpty()) {
+            val reply = redoStack.removeAt(redoStack.lastIndex)
+            board.applyMove(reply)
+        }
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        hintFrom = Square.NONE
+        hintTo = Square.NONE
+        viewingMoveIndex = -1
+        syncGameState()
+    }
+
+    fun requestHint() {
+        val st = _uiState.value
+        if (st.status.isGameOver || st.isAiThinking || viewingMoveIndex != -1) return
+        val boardCopy = board.copy()
+        viewModelScope.launch {
+            val hint = withContext(Dispatchers.Default) {
+                ai.findHintMove(boardCopy)
+            }
+            if (hint != null) {
+                hintFrom = hint.from
+                hintTo = hint.to
+                syncGameState(recomputeEval = false)
+                showToast("Savjet: ${hint.from.toAlgebraic()} → ${hint.to.toAlgebraic()}")
+            }
+        }
+    }
+
+    fun flipBoard() {
+        isFlipped = !isFlipped
+        syncGameState(recomputeEval = false)
+    }
+
+    fun viewMoveAt(index: Int) {
+        viewingMoveIndex = if (index < 0 || index >= board.moveHistory.lastIndex) -1 else index
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        syncGameState(recomputeEval = false)
+    }
+
+    fun claimDraw() {
+        val status = when {
+            board.canClaimThreefoldDraw() -> GameStatus.ThreefoldRepetition
+            board.canClaimFiftyMoveDraw() -> GameStatus.FiftyMoveRule
+            else -> return
+        }
+        stopClock()
+        aiJob?.cancel()
+        sound.playGameOver(true)
+        handleGameOverStats(status)
+        prefs.clearSavedGame()
+        _uiState.value = _uiState.value.copy(
+            status = status,
+            showGameOverDialog = true,
+            isAiThinking = false,
+            hasSavedGame = false
+        )
+    }
+
+    fun agreeToDraw() {
+        if (_uiState.value.status.isGameOver) return
+        stopClock()
+        aiJob?.cancel()
+        val status = GameStatus.DrawByAgreement
+        sound.playGameOver(true)
+        handleGameOverStats(status)
+        prefs.clearSavedGame()
+        _uiState.value = _uiState.value.copy(
+            status = status,
+            showGameOverDialog = true,
+            isAiThinking = false,
+            hasSavedGame = false
+        )
+    }
+
+    fun resignGame() {
+        if (_uiState.value.status.isGameOver) return
+        stopClock()
+        aiJob?.cancel()
+        val loser = if (_uiState.value.activeMode == GameMode.VS_AI) {
+            _uiState.value.playerColor
+        } else {
+            board.turn
+        }
+        val status = GameStatus.Resignation(loser.opposite())
+        sound.playGameOver(false)
+        handleGameOverStats(status)
+        prefs.clearSavedGame()
+        _uiState.value = _uiState.value.copy(
+            status = status,
+            showGameOverDialog = true,
+            isAiThinking = false,
+            hasSavedGame = false
+        )
+    }
+
+    fun dismissGameOverDialog() {
+        _uiState.value = _uiState.value.copy(showGameOverDialog = false)
+    }
+
+    fun loadFenPosition(fen: String) {
+        val testBoard = ChessBoard(_uiState.value.activeVariant)
+        if (!testBoard.loadFen(fen)) {
+            showToast("Neispravan FEN zapis.")
+            return
+        }
+        startNewGame(
+            variant = _uiState.value.activeVariant,
+            mode = GameMode.ANALYSIS,
+            difficulty = _uiState.value.activeDifficulty,
+            timeControl = TimeControl.UNLIMITED,
+            colorChoice = PlayerColorChoice.WHITE,
+            customFen = fen
+        )
+        showToast("Pozicija uspješno učitana!")
+    }
+
+    // --- Chess Clock ---
+    private fun startClock() {
+        if (clockJob?.isActive == true) return
+        _uiState.value = _uiState.value.copy(clockRunning = true)
+        clockJob = viewModelScope.launch {
+            var lastTick = System.currentTimeMillis()
+            while (true) {
+                delay(100L)
+                val now = System.currentTimeMillis()
+                val delta = now - lastTick
+                lastTick = now
+
+                val st = _uiState.value
+                if (st.status.isGameOver || st.screen != AppScreen.GAME || !st.activeTimeControl.hasClock) {
+                    _uiState.value = st.copy(clockRunning = false)
+                    break
+                }
+
+                if (board.turn == PieceColor.WHITE) {
+                    val remaining = (st.whiteTimeMs - delta).coerceAtLeast(0L)
+                    _uiState.value = st.copy(whiteTimeMs = remaining)
+                    if (remaining == 0L) {
+                        handleTimeout(loser = PieceColor.WHITE)
+                        break
+                    }
+                } else {
+                    val remaining = (st.blackTimeMs - delta).coerceAtLeast(0L)
+                    _uiState.value = st.copy(blackTimeMs = remaining)
+                    if (remaining == 0L) {
+                        handleTimeout(loser = PieceColor.BLACK)
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopClock() {
+        clockJob?.cancel()
+        clockJob = null
+        _uiState.value = _uiState.value.copy(clockRunning = false)
+    }
+
+    private fun handleTimeout(loser: PieceColor) {
+        aiJob?.cancel()
+        val winner = loser.opposite()
+        val status = if (board.hasSufficientMatingMaterial(winner)) {
+            GameStatus.TimeoutWin(winner)
+        } else {
+            GameStatus.TimeoutDraw
+        }
+        sound.playGameOver(status.winner == _uiState.value.playerColor)
+        handleGameOverStats(status)
+        prefs.clearSavedGame()
+        _uiState.value = _uiState.value.copy(
+            status = status,
+            clockRunning = false,
+            isAiThinking = false,
+            showGameOverDialog = true,
+            hasSavedGame = false
+        )
+    }
+
+    private fun handleGameOverStats(status: GameStatus) {
+        if (recordedStatsForGame || _uiState.value.activeMode != GameMode.VS_AI) return
+        recordedStatsForGame = true
+        val cur = _uiState.value.stats
+        val winner = status.winner
+        val updated = when {
+            winner == null -> cur.copy(draws = cur.draws + 1)
+            winner == _uiState.value.playerColor -> cur.copy(wins = cur.wins + 1)
+            else -> cur.copy(losses = cur.losses + 1)
+        }
+        prefs.saveStats(updated)
+        _uiState.value = _uiState.value.copy(stats = updated)
+    }
+
+    private fun persistCurrentGame() {
+        val st = _uiState.value
+        if (st.status.isGameOver) {
+            prefs.clearSavedGame()
+            return
+        }
+        prefs.saveGame(
+            SavedGame(
+                startFen = startFen,
+                movesUci = board.moveHistory.map { it.move.toUci() },
+                variant = st.activeVariant,
+                mode = st.activeMode,
+                difficulty = st.activeDifficulty,
+                playerColor = st.playerColor,
+                timeControl = st.activeTimeControl,
+                whiteTimeMs = st.whiteTimeMs,
+                blackTimeMs = st.blackTimeMs
+            )
+        )
+    }
+
+    private fun syncGameState(recomputeEval: Boolean = true) {
+        val (wCap, bCap) = board.capturedPieces()
+        val displayBoard = if (viewingMoveIndex in board.moveHistory.indices) {
+            ChessBoard(board.variant).apply { loadFen(board.moveHistory[viewingMoveIndex].fenAfter) }
+        } else {
+            board
+        }
+        val lastRec = if (viewingMoveIndex in board.moveHistory.indices) {
+            board.moveHistory[viewingMoveIndex]
+        } else {
+            board.moveHistory.lastOrNull()
+        }
+
+        val checkSq = if (displayBoard.isInCheck(displayBoard.turn)) {
+            displayBoard.kingSquare(displayBoard.turn)
+        } else {
+            Square.NONE
+        }
+
+        val snap = BoardSnapshot(
+            pieces = displayBoard.squares.toList(),
+            turn = displayBoard.turn,
+            selectedSquare = if (viewingMoveIndex == -1) selectedSquare else Square.NONE,
+            legalTargets = if (viewingMoveIndex == -1) currentLegalFromSelected.map { it.to }.toSet() else emptySet(),
+            captureTargets = if (viewingMoveIndex == -1) {
+                currentLegalFromSelected.filter { it.isEnPassant || board.pieceAt(it.to) != null }.map { it.to }.toSet()
+            } else emptySet(),
+            lastMoveFrom = lastRec?.move?.from ?: Square.NONE,
+            lastMoveTo = lastRec?.move?.to ?: Square.NONE,
+            checkKingSquare = checkSq,
+            hintFrom = if (viewingMoveIndex == -1) hintFrom else Square.NONE,
+            hintTo = if (viewingMoveIndex == -1) hintTo else Square.NONE,
+            isFlipped = isFlipped,
+            variant = board.variant
+        )
+
+        val liveStatus = if (_uiState.value.status is GameStatus.Resignation ||
+            _uiState.value.status is GameStatus.TimeoutWin ||
+            _uiState.value.status is GameStatus.TimeoutDraw ||
+            _uiState.value.status is GameStatus.DrawByAgreement
+        ) {
+            _uiState.value.status
+        } else {
+            board.evaluateStatus()
+        }
+
+        val claimReason = when {
+            board.canClaimThreefoldDraw() -> "Trostruko ponavljanje pozicije"
+            board.canClaimFiftyMoveDraw() -> "Pravilo 50 poteza"
+            else -> null
+        }
+
+        val resultStr = when {
+            liveStatus.winner == PieceColor.WHITE -> "1-0"
+            liveStatus.winner == PieceColor.BLACK -> "0-1"
+            liveStatus.isGameOver -> "1/2-1/2"
+            else -> "*"
+        }
+
+        _uiState.value = _uiState.value.copy(
+            status = liveStatus,
+            boardSnapshot = snap,
+            moveHistory = board.moveHistory.toList(),
+            viewingMoveIndex = viewingMoveIndex,
+            whiteCaptured = wCap,
+            blackCaptured = bCap,
+            materialBalance = board.materialBalance(),
+            whiteChecksGiven = board.whiteChecksGiven,
+            blackChecksGiven = board.blackChecksGiven,
+            canClaimDraw = claimReason != null && !liveStatus.isGameOver,
+            claimDrawReason = claimReason,
+            canUndo = board.moveHistory.isNotEmpty() && !liveStatus.isGameOver,
+            canRedo = redoStack.isNotEmpty() && !liveStatus.isGameOver,
+            fenString = displayBoard.toFen(),
+            pgnString = board.toPgn(
+                whiteName = if (_uiState.value.activeMode == GameMode.VS_AI && _uiState.value.playerColor == PieceColor.BLACK)
+                    "AI (${_uiState.value.activeDifficulty.title})" else "Bijeli",
+                blackName = if (_uiState.value.activeMode == GameMode.VS_AI && _uiState.value.playerColor == PieceColor.WHITE)
+                    "AI (${_uiState.value.activeDifficulty.title})" else "Crni",
+                result = resultStr
+            )
+        )
+
+        if (recomputeEval) {
+            val copy = board.copy()
+            viewModelScope.launch {
+                val cp = withContext(Dispatchers.Default) { ai.evaluatePositionCp(copy) }
+                _uiState.value = _uiState.value.copy(evaluationCp = cp)
+            }
+        }
+    }
+
+    private fun makeSnapshot(
+        b: ChessBoard,
+        sel: Square,
+        legal: List<Move>,
+        hFrom: Square,
+        hTo: Square,
+        flipped: Boolean
+    ): BoardSnapshot {
+        val last = b.moveHistory.lastOrNull()
+        val checkSq = if (b.isInCheck(b.turn)) b.kingSquare(b.turn) else Square.NONE
+        return BoardSnapshot(
+            pieces = b.squares.toList(),
+            turn = b.turn,
+            selectedSquare = sel,
+            legalTargets = legal.map { it.to }.toSet(),
+            captureTargets = legal.filter { it.isEnPassant || b.pieceAt(it.to) != null }.map { it.to }.toSet(),
+            lastMoveFrom = last?.move?.from ?: Square.NONE,
+            lastMoveTo = last?.move?.to ?: Square.NONE,
+            checkKingSquare = checkSq,
+            hintFrom = hFrom,
+            hintTo = hTo,
+            isFlipped = flipped,
+            variant = b.variant
+        )
+    }
+
+    // --- Tactical Puzzles ---
+    fun loadPuzzle(index: Int) {
+        val safeIdx = ((index % ChessPuzzles.ALL.size) + ChessPuzzles.ALL.size) % ChessPuzzles.ALL.size
+        val puzzle = ChessPuzzles.ALL[safeIdx]
+        puzzleBoard = ChessBoard(GameVariant.STANDARD)
+        puzzleBoard.loadFen(puzzle.fen)
+        puzzleSelectedSquare = Square.NONE
+        puzzleLegalFromSelected = emptyList()
+        puzzleHintFrom = Square.NONE
+        puzzleHintTo = Square.NONE
+
+        val sideToMove = puzzleBoard.turn
+        _uiState.value = _uiState.value.copy(
+            puzzleIndex = safeIdx,
+            activePuzzle = puzzle,
+            puzzleStep = 0,
+            puzzleFeedback = "${sideToMove.displayName()} je na potezu — pronađi najbolji potez!",
+            puzzleSolvedCurrent = false,
+            puzzleShowHint = false,
+            puzzleWrongFlash = false,
+            puzzleBoardSnapshot = makeSnapshot(
+                puzzleBoard,
+                Square.NONE,
+                emptyList(),
+                Square.NONE,
+                Square.NONE,
+                flipped = (sideToMove == PieceColor.BLACK)
+            )
+        )
+    }
+
+    fun nextPuzzle() = loadPuzzle(_uiState.value.puzzleIndex + 1)
+    fun retryPuzzle() = loadPuzzle(_uiState.value.puzzleIndex)
+
+    fun showPuzzleHint() {
+        val st = _uiState.value
+        if (st.puzzleSolvedCurrent) return
+        val expected = st.activePuzzle.solutionUci.getOrNull(st.puzzleStep) ?: return
+        if (expected.length >= 4) {
+            puzzleHintFrom = Square.fromAlgebraic(expected.substring(0, 2)) ?: Square.NONE
+            puzzleHintTo = Square.fromAlgebraic(expected.substring(2, 4)) ?: Square.NONE
+        }
+        _uiState.value = st.copy(
+            puzzleShowHint = true,
+            puzzleBoardSnapshot = makeSnapshot(
+                puzzleBoard,
+                puzzleSelectedSquare,
+                puzzleLegalFromSelected,
+                puzzleHintFrom,
+                puzzleHintTo,
+                flipped = st.puzzleBoardSnapshot.isFlipped
+            )
+        )
+    }
+
+    fun onPuzzleSquareTapped(sq: Square) {
+        val st = _uiState.value
+        if (st.puzzleSolvedCurrent) return
+
+        if (puzzleSelectedSquare.isValid()) {
+            val matching = puzzleLegalFromSelected.filter { it.to == sq }
+            if (matching.isNotEmpty()) {
+                val chosen = matching.firstOrNull { it.promotion == PieceType.QUEEN } ?: matching.first()
+                verifyPuzzleMove(chosen)
+                return
+            }
+        }
+
+        val p = puzzleBoard.pieceAt(sq)
+        if (p != null && p.color == puzzleBoard.turn) {
+            puzzleSelectedSquare = sq
+            puzzleLegalFromSelected = puzzleBoard.legalMovesFrom(sq)
+        } else {
+            puzzleSelectedSquare = Square.NONE
+            puzzleLegalFromSelected = emptyList()
+        }
+        _uiState.value = st.copy(
+            puzzleWrongFlash = false,
+            puzzleBoardSnapshot = makeSnapshot(
+                puzzleBoard,
+                puzzleSelectedSquare,
+                puzzleLegalFromSelected,
+                puzzleHintFrom,
+                puzzleHintTo,
+                flipped = st.puzzleBoardSnapshot.isFlipped
+            )
+        )
+    }
+
+    fun onPuzzlePieceDragged(from: Square, to: Square) {
+        val st = _uiState.value
+        if (st.puzzleSolvedCurrent || from == to) return
+        val matching = puzzleBoard.legalMovesFrom(from).filter { it.to == to }
+        if (matching.isNotEmpty()) {
+            val chosen = matching.firstOrNull { it.promotion == PieceType.QUEEN } ?: matching.first()
+            verifyPuzzleMove(chosen)
+        }
+    }
+
+    private fun verifyPuzzleMove(move: Move) {
+        val st = _uiState.value
+        val expectedUci = st.activePuzzle.solutionUci.getOrNull(st.puzzleStep) ?: return
+        val isCorrectUci = move.toUci() == expectedUci ||
+            (expectedUci.length == 5 && move.toUci().startsWith(expectedUci.substring(0, 4)) && move.promotion == PieceType.QUEEN)
+
+        // Also accept any alternative instant checkmate on Mate-in-1 puzzles!
+        val checkAltMate = st.activePuzzle.category == "Mat u 1" && run {
+            val test = puzzleBoard.copy()
+            test.applyMove(move)
+            test.evaluateStatus() is GameStatus.Checkmate
+        }
+
+        if (isCorrectUci || checkAltMate) {
+            puzzleBoard.applyMove(move)
+            puzzleSelectedSquare = Square.NONE
+            puzzleLegalFromSelected = emptyList()
+            puzzleHintFrom = Square.NONE
+            puzzleHintTo = Square.NONE
+
+            val nextStep = st.puzzleStep + 1
+            if (checkAltMate || nextStep >= st.activePuzzle.solutionUci.size) {
+                sound.playPuzzleCorrect()
+                val alreadySolved = st.activePuzzle.id in st.solvedPuzzleIds
+                val newSolvedIds = st.solvedPuzzleIds + st.activePuzzle.id
+                val curStats = st.stats
+                val newStreak = curStats.puzzleStreak + 1
+                val updatedStats = curStats.copy(
+                    puzzlesSolved = if (alreadySolved) curStats.puzzlesSolved else curStats.puzzlesSolved + 1,
+                    puzzleStreak = newStreak,
+                    bestPuzzleStreak = maxOf(curStats.bestPuzzleStreak, newStreak)
+                )
+                prefs.saveStats(updatedStats)
+                prefs.saveSolvedPuzzleIds(newSolvedIds)
+                _uiState.value = st.copy(
+                    puzzleStep = nextStep,
+                    puzzleSolvedCurrent = true,
+                    puzzleWrongFlash = false,
+                    puzzleFeedback = "Točno! ${st.activePuzzle.explanation}",
+                    solvedPuzzleIds = newSolvedIds,
+                    stats = updatedStats,
+                    puzzleBoardSnapshot = makeSnapshot(
+                        puzzleBoard, Square.NONE, emptyList(), Square.NONE, Square.NONE,
+                        flipped = st.puzzleBoardSnapshot.isFlipped
+                    )
+                )
+            } else {
+                // Play opponent's forced reply after short pause
+                sound.playMove()
+                val replyUci = st.activePuzzle.solutionUci[nextStep]
+                _uiState.value = st.copy(
+                    puzzleStep = nextStep,
+                    puzzleFeedback = "Odličan potez! Protivnik odgovara...",
+                    puzzleBoardSnapshot = makeSnapshot(
+                        puzzleBoard, Square.NONE, emptyList(), Square.NONE, Square.NONE,
+                        flipped = st.puzzleBoardSnapshot.isFlipped
+                    )
+                )
+                viewModelScope.launch {
+                    delay(480L)
+                    puzzleBoard.applyUciMove(replyUci)
+                    sound.playMove()
+                    _uiState.value = _uiState.value.copy(
+                        puzzleStep = nextStep + 1,
+                        puzzleFeedback = "Sada završi zadatak — pronađi mat!",
+                        puzzleBoardSnapshot = makeSnapshot(
+                            puzzleBoard, Square.NONE, emptyList(), Square.NONE, Square.NONE,
+                            flipped = _uiState.value.puzzleBoardSnapshot.isFlipped
+                        )
+                    )
+                }
+            }
+        } else {
+            sound.playPuzzleWrong()
+            puzzleSelectedSquare = Square.NONE
+            puzzleLegalFromSelected = emptyList()
+            val curStats = st.stats.copy(puzzleStreak = 0)
+            prefs.saveStats(curStats)
+            _uiState.value = st.copy(
+                puzzleWrongFlash = true,
+                puzzleFeedback = "Nije najbolji potez — pokušaj ponovno ili uključi savjet.",
+                stats = curStats,
+                puzzleBoardSnapshot = makeSnapshot(
+                    puzzleBoard, Square.NONE, emptyList(), puzzleHintFrom, puzzleHintTo,
+                    flipped = st.puzzleBoardSnapshot.isFlipped
+                )
+            )
+        }
+    }
+
+    // --- Settings & Stats ---
+    fun updateSettings(transform: (GameSettings) -> GameSettings) {
+        val updated = transform(_uiState.value.settings)
+        sound.soundEnabled = updated.soundEnabled
+        sound.hapticsEnabled = updated.hapticsEnabled
+        prefs.saveSettings(updated)
+        _uiState.value = _uiState.value.copy(settings = updated)
+    }
+
+    fun resetAllStats() {
+        prefs.resetStats()
+        _uiState.value = _uiState.value.copy(
+            stats = GameStats(),
+            solvedPuzzleIds = emptySet()
+        )
+        showToast("Statistika je poništena.")
+    }
+
+    fun showToast(msg: String) {
+        _uiState.value = _uiState.value.copy(toastMessage = msg)
+    }
+
+    fun clearToast() {
+        _uiState.value = _uiState.value.copy(toastMessage = null)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        aiJob?.cancel()
+        clockJob?.cancel()
+    }
+}

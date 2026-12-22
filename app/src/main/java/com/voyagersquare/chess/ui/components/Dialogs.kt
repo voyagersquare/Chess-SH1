@@ -1,0 +1,422 @@
+package com.voyagersquare.chess.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.voyagersquare.chess.model.BoardTheme
+import com.voyagersquare.chess.model.GameSettings
+import com.voyagersquare.chess.model.GameStatus
+import com.voyagersquare.chess.model.Piece
+import com.voyagersquare.chess.model.PieceColor
+import com.voyagersquare.chess.model.PieceType
+import com.voyagersquare.chess.ui.theme.GoldAccent
+import com.voyagersquare.chess.ui.theme.IvoryText
+import com.voyagersquare.chess.ui.theme.MutedText
+import com.voyagersquare.chess.ui.theme.ObsidianBg
+import com.voyagersquare.chess.ui.theme.SurfaceBorder
+import com.voyagersquare.chess.ui.theme.SurfaceCard
+import com.voyagersquare.chess.ui.theme.SurfaceCardAlt
+import com.voyagersquare.chess.ui.theme.WinGreen
+
+@Composable
+fun PromotionDialog(
+    color: PieceColor,
+    onSelect: (PieceType) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        title = {
+            Text(
+                "Promocija pješaka",
+                color = IvoryText,
+                fontWeight = FontWeight.Bold,
+                fontSize = 19.sp
+            )
+        },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Odaberi figuru u koju želiš pretvoriti pješaka:",
+                    color = MutedText,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    PieceType.PROMOTION_PIECES.forEach { pt ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SurfaceCardAlt)
+                                .border(1.dp, SurfaceBorder, RoundedCornerShape(10.dp))
+                                .clickable { onSelect(pt) }
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            Box(modifier = Modifier.size(46.dp)) {
+                                ChessPieceIcon(Piece(pt, color))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(pt.croatianName, color = IvoryText, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Odustani", color = MutedText)
+            }
+        }
+    )
+}
+
+@Composable
+fun GameOverDialog(
+    status: GameStatus,
+    pgn: String,
+    onNewGame: () -> Unit,
+    onReviewBoard: () -> Unit,
+    onGoHome: () -> Unit,
+    onCopyPgn: () -> Unit
+) {
+    val accent = when (status.winner) {
+        null -> GoldAccent
+        else -> WinGreen
+    }
+    AlertDialog(
+        onDismissRequest = onReviewBoard,
+        containerColor = SurfaceCard,
+        title = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = when (status.winner) {
+                        PieceColor.WHITE -> "♔"
+                        PieceColor.BLACK -> "♚"
+                        null -> "½"
+                    },
+                    fontSize = 40.sp,
+                    color = accent
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = status.title(),
+                    color = IvoryText,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 21.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = status.detail(),
+                    color = MutedText,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(14.dp))
+                if (pgn.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = onCopyPgn,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Kopiraj PGN zapis", color = GoldAccent)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onNewGame,
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+            ) {
+                Text("Nova partija", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onReviewBoard) {
+                    Text("Pregled", color = IvoryText)
+                }
+                TextButton(onClick = onGoHome) {
+                    Text("Izbornik", color = MutedText)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun SettingsDialog(
+    settings: GameSettings,
+    onUpdate: ((GameSettings) -> GameSettings) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        title = {
+            Text("Postavke", color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("Tema ploče", color = GoldAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BoardTheme.entries.forEach { theme ->
+                        val selected = settings.boardTheme == theme
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) GoldAccent else SurfaceBorder,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onUpdate { it.copy(boardTheme = theme) } }
+                                .padding(6.dp)
+                        ) {
+                            Row {
+                                Box(Modifier.size(16.dp).background(theme.lightSquare))
+                                Box(Modifier.size(16.dp).background(theme.darkSquare))
+                            }
+                            Row {
+                                Box(Modifier.size(16.dp).background(theme.darkSquare))
+                                Box(Modifier.size(16.dp).background(theme.lightSquare))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                theme.title.substringBefore(" "),
+                                color = if (selected) IvoryText else MutedText,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = SurfaceBorder)
+                Spacer(Modifier.height(8.dp))
+
+                SettingToggleRow("Zvučni efekti", settings.soundEnabled) { v ->
+                    onUpdate { it.copy(soundEnabled = v) }
+                }
+                SettingToggleRow("Vibracija (haptika)", settings.hapticsEnabled) { v ->
+                    onUpdate { it.copy(hapticsEnabled = v) }
+                }
+                SettingToggleRow("Koordinate (a–h, 1–8)", settings.showCoordinates) { v ->
+                    onUpdate { it.copy(showCoordinates = v) }
+                }
+                SettingToggleRow("Prikaži legalne poteze", settings.showLegalMoves) { v ->
+                    onUpdate { it.copy(showLegalMoves = v) }
+                }
+                SettingToggleRow("Traka procjene pozicije", settings.showEvalBar) { v ->
+                    onUpdate { it.copy(showEvalBar = v) }
+                }
+                SettingToggleRow("Automatsko okretanje (2 igrača)", settings.autoFlipIn2P) { v ->
+                    onUpdate { it.copy(autoFlipIn2P = v) }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+            ) {
+                Text("Zatvori", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun SettingToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = IvoryText, fontSize = 14.sp)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ObsidianBg,
+                checkedTrackColor = GoldAccent
+            )
+        )
+    }
+}
+
+@Composable
+fun FenPgnDialog(
+    currentFen: String,
+    currentPgn: String,
+    onLoadFen: (String) -> Unit,
+    onToast: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    var fenInput by remember { mutableStateOf(currentFen) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        title = {
+            Text("FEN / PGN", color = IvoryText, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("Trenutna pozicija (FEN)", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = fenInput,
+                    onValueChange = { fenInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = false,
+                    maxLines = 3
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(currentFen))
+                            onToast("FEN kopiran u međuspremnik.")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Kopiraj FEN", fontSize = 12.sp, color = GoldAccent)
+                    }
+                    Button(
+                        onClick = {
+                            onLoadFen(fenInput.trim())
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Učitaj FEN", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = SurfaceBorder)
+                Spacer(Modifier.height(10.dp))
+                Text("Zapis partije (PGN)", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SurfaceCardAlt)
+                        .padding(10.dp)
+                ) {
+                    Text(currentPgn.ifBlank { "Još nema poteza." }, color = IvoryText, fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(currentPgn))
+                        onToast("PGN kopiran u međuspremnik.")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Kopiraj PGN", color = GoldAccent)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Zatvori", color = IvoryText)
+            }
+        }
+    )
+}
+
+@Composable
+fun ConfirmActionDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    confirmColor: Color = GoldAccent,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        title = { Text(title, color = IvoryText, fontWeight = FontWeight.Bold) },
+        text = { Text(message, color = MutedText, fontSize = 14.sp) },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onConfirm()
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = confirmColor, contentColor = ObsidianBg)
+            ) {
+                Text(confirmText, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Odustani", color = MutedText)
+            }
+        }
+    )
+}
