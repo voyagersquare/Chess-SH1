@@ -32,14 +32,18 @@ class PreferencesManager(context: Context) {
         val theme = BoardTheme.entries.firstOrNull { it.id == themeId } ?: BoardTheme.WOOD
         val pieceStyleId = prefs.getString("piece_style", PieceStyle.CLASSIC.id)
         val pieceStyle = PieceStyle.entries.firstOrNull { it.id == pieceStyleId } ?: PieceStyle.CLASSIC
+        val langCode = prefs.getString("app_language", "hr")
+        val language = com.voyagersquare.chess.i18n.AppLanguage.fromCode(langCode)
         return GameSettings(
             boardTheme = theme,
             pieceStyle = pieceStyle,
+            language = language,
             soundEnabled = prefs.getBoolean("sound_enabled", true),
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             showCoordinates = prefs.getBoolean("show_coords", true),
             showLegalMoves = prefs.getBoolean("show_legal_moves", true),
             showEvalBar = prefs.getBoolean("show_eval_bar", true),
+            showBookMoves = prefs.getBoolean("show_book_moves", true),
             autoFlipIn2P = prefs.getBoolean("auto_flip_2p", true)
         )
     }
@@ -48,11 +52,13 @@ class PreferencesManager(context: Context) {
         prefs.edit()
             .putString("board_theme", s.boardTheme.id)
             .putString("piece_style", s.pieceStyle.id)
+            .putString("app_language", s.language.code)
             .putBoolean("sound_enabled", s.soundEnabled)
             .putBoolean("haptics_enabled", s.hapticsEnabled)
             .putBoolean("show_coords", s.showCoordinates)
             .putBoolean("show_legal_moves", s.showLegalMoves)
             .putBoolean("show_eval_bar", s.showEvalBar)
+            .putBoolean("show_book_moves", s.showBookMoves)
             .putBoolean("auto_flip_2p", s.autoFlipIn2P)
             .apply()
     }

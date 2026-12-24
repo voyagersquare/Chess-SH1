@@ -1,5 +1,7 @@
 package com.voyagersquare.chess.ui.components
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,11 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voyagersquare.chess.i18n.AppLanguage
+import com.voyagersquare.chess.i18n.LocalStrings
 import com.voyagersquare.chess.model.BoardTheme
 import com.voyagersquare.chess.model.GameSettings
 import com.voyagersquare.chess.model.GameStatus
@@ -48,14 +53,34 @@ import com.voyagersquare.chess.model.Piece
 import com.voyagersquare.chess.model.PieceColor
 import com.voyagersquare.chess.model.PieceStyle
 import com.voyagersquare.chess.model.PieceType
+import com.voyagersquare.chess.ui.theme.DangerRed
+import com.voyagersquare.chess.ui.theme.ErrorBgLight
 import com.voyagersquare.chess.ui.theme.GoldAccent
+import com.voyagersquare.chess.ui.theme.GoldSoft
 import com.voyagersquare.chess.ui.theme.IvoryText
 import com.voyagersquare.chess.ui.theme.MutedText
-import com.voyagersquare.chess.ui.theme.ObsidianBg
 import com.voyagersquare.chess.ui.theme.SurfaceBorder
 import com.voyagersquare.chess.ui.theme.SurfaceCard
 import com.voyagersquare.chess.ui.theme.SurfaceCardAlt
 import com.voyagersquare.chess.ui.theme.WinGreen
+
+/**
+ * Reliable Android clipboard text reader for Honor X8 / MagicOS and Android 7–15.
+ */
+fun readClipboardText(context: Context): String {
+    return try {
+        val mgr = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+        val clip = mgr.primaryClip ?: return ""
+        if (clip.itemCount <= 0) return ""
+        val item = clip.getItemAt(0)
+        val raw = item.text?.toString()
+            ?: item.coerceToText(context)?.toString()
+            ?: ""
+        raw.replace("\uFEFF", "").replace("\u00A0", " ").trim()
+    } catch (_: Throwable) {
+        ""
+    }
+}
 
 @Composable
 fun PromotionDialog(
@@ -64,25 +89,16 @@ fun PromotionDialog(
     onSelect: (PieceType) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceCard,
         title = {
-            Text(
-                "Promocija pješaka",
-                color = IvoryText,
-                fontWeight = FontWeight.Bold,
-                fontSize = 19.sp
-            )
+            Text(s.promotionTitle, color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Odaberi figuru u koju želiš pretvoriti pješaka:",
-                    color = MutedText,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
+                Text(s.promotionPrompt, color = MutedText, fontSize = 13.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -111,7 +127,7 @@ fun PromotionDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Odustani", color = MutedText)
+                Text(s.cancel, color = MutedText)
             }
         }
     )
@@ -126,6 +142,7 @@ fun GameOverDialog(
     onGoHome: () -> Unit,
     onCopyPgn: () -> Unit
 ) {
+    val s = LocalStrings.current
     val accent = when (status.winner) {
         null -> GoldAccent
         else -> WinGreen
@@ -171,7 +188,7 @@ fun GameOverDialog(
                         onClick = onCopyPgn,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Kopiraj PGN zapis", color = GoldAccent)
+                        Text(s.copyPgn, color = GoldAccent)
                     }
                 }
             }
@@ -179,18 +196,18 @@ fun GameOverDialog(
         confirmButton = {
             Button(
                 onClick = onNewGame,
-                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
             ) {
-                Text("Nova partija", fontWeight = FontWeight.Bold)
+                Text(s.newGame, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             Row {
                 TextButton(onClick = onReviewBoard) {
-                    Text("Pregled", color = IvoryText)
+                    Text(s.reviewBoard, color = IvoryText)
                 }
                 TextButton(onClick = onGoHome) {
-                    Text("Izbornik", color = MutedText)
+                    Text(s.menu, color = MutedText)
                 }
             }
         }
@@ -203,15 +220,62 @@ fun SettingsDialog(
     onUpdate: ((GameSettings) -> GameSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceCard,
         title = {
-            Text("Postavke", color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(s.settings, color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("Tema ploče", color = GoldAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                // Language selector (8 languages)
+                Text(s.languageTitle, color = GoldAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                val langChunks = AppLanguage.entries.chunked(2)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    langChunks.forEach { rowLangs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowLangs.forEach { lang ->
+                                val selected = settings.language == lang
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) GoldSoft else SurfaceCardAlt)
+                                        .border(
+                                            width = if (selected) 1.8.dp else 1.dp,
+                                            color = if (selected) GoldAccent else SurfaceBorder,
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable { onUpdate { it.copy(language = lang) } }
+                                        .padding(vertical = 7.dp, horizontal = 6.dp)
+                                ) {
+                                    Text(lang.flag, fontSize = 13.sp)
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        lang.nativeName,
+                                        color = if (selected) GoldAccent else IvoryText,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = SurfaceBorder)
+                Spacer(Modifier.height(12.dp))
+
+                Text(s.boardTheme, color = GoldAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -250,7 +314,7 @@ fun SettingsDialog(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("Dizajn figura (6 stilova)", color = GoldAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(s.pieceDesign, color = GoldAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Spacer(Modifier.height(8.dp))
                 val pieceChunks = PieceStyle.entries.chunked(3)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,7 +330,7 @@ fun SettingsDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) Color(0xFFFAF0DA) else SurfaceCardAlt)
+                                        .background(if (selected) GoldSoft else SurfaceCardAlt)
                                         .border(
                                             width = if (selected) 2.dp else 1.dp,
                                             color = if (selected) GoldAccent else SurfaceBorder,
@@ -316,22 +380,25 @@ fun SettingsDialog(
                 HorizontalDivider(color = SurfaceBorder)
                 Spacer(Modifier.height(8.dp))
 
-                SettingToggleRow("Zvučni efekti", settings.soundEnabled) { v ->
+                SettingToggleRow(s.soundEffects, settings.soundEnabled) { v ->
                     onUpdate { it.copy(soundEnabled = v) }
                 }
-                SettingToggleRow("Vibracija (haptika)", settings.hapticsEnabled) { v ->
+                SettingToggleRow(s.haptics, settings.hapticsEnabled) { v ->
                     onUpdate { it.copy(hapticsEnabled = v) }
                 }
-                SettingToggleRow("Koordinate (a–h, 1–8)", settings.showCoordinates) { v ->
+                SettingToggleRow(s.coordinates, settings.showCoordinates) { v ->
                     onUpdate { it.copy(showCoordinates = v) }
                 }
-                SettingToggleRow("Prikaži legalne poteze", settings.showLegalMoves) { v ->
+                SettingToggleRow(s.showLegalMoves, settings.showLegalMoves) { v ->
                     onUpdate { it.copy(showLegalMoves = v) }
                 }
-                SettingToggleRow("Traka procjene pozicije", settings.showEvalBar) { v ->
+                SettingToggleRow(s.showEvalBar, settings.showEvalBar) { v ->
                     onUpdate { it.copy(showEvalBar = v) }
                 }
-                SettingToggleRow("Automatsko okretanje (2 igrača)", settings.autoFlipIn2P) { v ->
+                SettingToggleRow(s.showBookMoves, settings.showBookMoves) { v ->
+                    onUpdate { it.copy(showBookMoves = v) }
+                }
+                SettingToggleRow(s.autoFlip2p, settings.autoFlipIn2P) { v ->
                     onUpdate { it.copy(autoFlipIn2P = v) }
                 }
             }
@@ -341,7 +408,7 @@ fun SettingsDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
             ) {
-                Text("Zatvori", fontWeight = FontWeight.Bold)
+                Text(s.close, fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -357,7 +424,7 @@ private fun SettingToggleRow(label: String, checked: Boolean, onCheckedChange: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, color = IvoryText, fontSize = 14.sp)
+        Text(label, color = IvoryText, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -373,94 +440,186 @@ private fun SettingToggleRow(label: String, checked: Boolean, onCheckedChange: (
 fun FenPgnDialog(
     currentFen: String,
     currentPgn: String,
-    onLoadFen: (String) -> Unit,
-    onLoadPgn: (String) -> Unit,
+    onLoadFen: (String) -> Boolean,
+    onLoadPgn: (String) -> Boolean,
     onToast: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var fenInput by remember { mutableStateOf(currentFen) }
-    var pgnInput by remember { mutableStateOf(currentPgn) }
+    var fenInput by remember(currentFen) { mutableStateOf(currentFen) }
+    var pgnInput by remember(currentPgn) {
+        mutableStateOf(if (currentPgn.trim().endsWith("*")) "" else currentPgn)
+    }
+    var inlineError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceCard,
         title = {
-            Text("FEN / PGN", color = IvoryText, fontWeight = FontWeight.Bold)
+            Text(s.loadFenPgn, color = IvoryText, fontWeight = FontWeight.Bold)
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("Pozicija (FEN)", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
+                inlineError?.let { err ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ErrorBgLight)
+                            .border(1.dp, DangerRed, RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    ) {
+                        Text(err, color = DangerRed, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+
+                // --- FEN ---
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("FEN", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        s.clear,
+                        color = MutedText,
+                        fontSize = 11.sp,
+                        modifier = Modifier.clickable { fenInput = ""; inlineError = null }
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = fenInput,
-                    onValueChange = { fenInput = it },
+                    onValueChange = { fenInput = it; inlineError = null },
+                    placeholder = { Text("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", fontSize = 11.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = false,
                     maxLines = 3
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
                         onClick = {
                             clipboard.setText(AnnotatedString(currentFen))
-                            onToast("FEN kopiran u međuspremnik.")
+                            onToast(s.fenCopied)
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Kopiraj FEN", fontSize = 12.sp, color = GoldAccent)
+                        Text(s.copyFen, fontSize = 11.sp, color = GoldAccent, maxLines = 1)
                     }
                     Button(
                         onClick = {
-                            onLoadFen(fenInput.trim())
-                            onDismiss()
+                            if (onLoadFen(fenInput.trim())) {
+                                onDismiss()
+                            } else {
+                                inlineError = s.invalidFen
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Učitaj FEN", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(s.loadFen, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        val text = readClipboardText(context)
+                        if (text.isEmpty()) {
+                            inlineError = s.clipboardEmpty
+                            return@OutlinedButton
+                        }
+                        fenInput = text
+                        if (onLoadFen(text)) {
+                            onDismiss()
+                        } else {
+                            inlineError = s.invalidFen
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("📋 ${s.pasteAndLoadFen} (FEN)", fontSize = 12.sp, color = WinGreen, fontWeight = FontWeight.SemiBold)
+                }
+
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = SurfaceBorder)
                 Spacer(Modifier.height(10.dp))
-                Text("Zapis partije (PGN)", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
+
+                // --- PGN ---
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("PGN", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        s.clear,
+                        color = MutedText,
+                        fontSize = 11.sp,
+                        modifier = Modifier.clickable { pgnInput = ""; inlineError = null }
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = pgnInput,
-                    onValueChange = { pgnInput = it },
-                    placeholder = { Text("Zalijepi PGN zapis ovdje...", fontSize = 12.sp) },
+                    onValueChange = { pgnInput = it; inlineError = null },
+                    placeholder = { Text("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = false,
                     maxLines = 5
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
                         onClick = {
                             clipboard.setText(AnnotatedString(currentPgn))
-                            onToast("PGN kopiran u međuspremnik.")
+                            onToast(s.pgnCopied)
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Kopiraj PGN", fontSize = 12.sp, color = GoldAccent)
+                        Text(s.copyPgn, fontSize = 11.sp, color = GoldAccent, maxLines = 1)
                     }
                     Button(
                         onClick = {
-                            onLoadPgn(pgnInput.trim())
-                            onDismiss()
+                            if (onLoadPgn(pgnInput.trim())) {
+                                onDismiss()
+                            } else {
+                                inlineError = s.invalidPgn
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Učitaj PGN", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(s.loadPgn, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        val text = readClipboardText(context)
+                        if (text.isEmpty()) {
+                            inlineError = s.clipboardEmpty
+                            return@OutlinedButton
+                        }
+                        pgnInput = text
+                        if (onLoadPgn(text)) {
+                            onDismiss()
+                        } else {
+                            inlineError = s.invalidPgn
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("📋 ${s.pasteAndLoadPgn} (PGN)", fontSize = 12.sp, color = WinGreen, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Zatvori", color = IvoryText)
+                Text(s.close, color = IvoryText)
             }
         }
     )
@@ -475,18 +634,19 @@ fun CustomTimeDialog(
     onConfirm: (Int, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
     var minutes by remember { mutableStateOf(initialMinutes.coerceIn(minMinutes, 180)) }
     var increment by remember { mutableStateOf(initialIncrement.coerceIn(0, 60)) }
     var minText by remember { mutableStateOf(minutes.toString()) }
     var incText by remember { mutableStateOf(increment.toString()) }
 
-    val previewLabel = if (minutes == 0 && increment == 0) "Bez sata (neograničeno)" else "$minutes min + $increment s"
+    val previewLabel = if (minutes == 0 && increment == 0) s.unlimitedClock else "$minutes min + $increment s"
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceCard,
         title = {
-            Text("Ručno podešavanje vremena", color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(s.customTimeTitle, color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
         text = {
             Column {
@@ -494,7 +654,7 @@ fun CustomTimeDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFFAF0DA))
+                        .background(GoldSoft)
                         .border(1.dp, GoldAccent, RoundedCornerShape(10.dp))
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
@@ -502,7 +662,7 @@ fun CustomTimeDialog(
                     Text(previewLabel, color = GoldAccent, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("Minute po igraču ($minMinutes–180)", color = IvoryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("${s.minutesRange} ($minMinutes–180)", color = IvoryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -529,7 +689,7 @@ fun CustomTimeDialog(
                     }) { Text("+", color = IvoryText, fontWeight = FontWeight.Bold) }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Dodatak po potezu u sekundama (0–60)", color = IvoryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("${s.incrementRange} (0–60)", color = IvoryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -565,18 +725,18 @@ fun CustomTimeDialog(
             Button(
                 onClick = {
                     val m = (minText.toIntOrNull() ?: minutes).coerceIn(minMinutes, 180)
-                    val s = (incText.toIntOrNull() ?: increment).coerceIn(0, 60)
-                    onConfirm(m, s)
+                    val sVal = (incText.toIntOrNull() ?: increment).coerceIn(0, 60)
+                    onConfirm(m, sVal)
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
             ) {
-                Text("Primijeni", fontWeight = FontWeight.Bold)
+                Text(s.apply, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Odustani", color = MutedText)
+                Text(s.cancel, color = MutedText)
             }
         }
     )
@@ -591,6 +751,7 @@ fun ConfirmActionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = LocalStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceCard,
@@ -609,7 +770,7 @@ fun ConfirmActionDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Odustani", color = MutedText)
+                Text(s.cancel, color = MutedText)
             }
         }
     )

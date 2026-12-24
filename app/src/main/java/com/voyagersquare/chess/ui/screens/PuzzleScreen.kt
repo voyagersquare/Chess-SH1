@@ -2,6 +2,8 @@ package com.voyagersquare.chess.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -25,6 +28,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voyagersquare.chess.engine.ChessPuzzles
+import com.voyagersquare.chess.i18n.LocalStrings
 import com.voyagersquare.chess.model.Square
 import com.voyagersquare.chess.ui.components.ChessBoardView
 import com.voyagersquare.chess.ui.theme.DangerRed
@@ -52,17 +60,45 @@ fun PuzzleScreen(
     onBack: () -> Unit,
     onSquareTapped: (Square) -> Unit,
     onPieceDragged: (Square, Square) -> Unit,
+    onSelectPuzzleIndex: (Int) -> Unit,
     onShowHint: () -> Unit,
     onRetry: () -> Unit,
     onNext: () -> Unit
 ) {
+    val s = LocalStrings.current
     val puzzle = state.activePuzzle
+    var selectedTier by remember { mutableStateOf("ALL") }
+
+    val tierOptions = listOf(
+        "ALL" to s.filterAll,
+        "Lako" to s.diffEasy,
+        "Srednje" to s.diffMedium,
+        "Teško" to s.diffHard,
+        "Vrlo teško" to s.diffVeryHard,
+        "Super teško" to s.diffSuperHard
+    )
+
+    val filteredIndices = remember(selectedTier) {
+        ChessPuzzles.ALL.indices.filter { idx ->
+            selectedTier == "ALL" || ChessPuzzles.ALL[idx].difficultyLabel == selectedTier
+        }
+    }
+
+    fun goNextInTier() {
+        if (filteredIndices.isEmpty()) {
+            onNext()
+            return
+        }
+        val pos = filteredIndices.indexOf(state.puzzleIndex)
+        val nextPos = if (pos == -1) 0 else (pos + 1) % filteredIndices.size
+        onSelectPuzzleIndex(filteredIndices[nextPos])
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         // Header
         Row(
@@ -72,47 +108,94 @@ fun PuzzleScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Natrag", tint = IvoryText)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.back, tint = IvoryText)
                 }
                 Column {
                     Text(
-                        "Taktičke zagonetke",
+                        s.puzzlesHeader,
                         color = IvoryText,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
                     )
                     Text(
-                        "${state.puzzleIndex + 1} / ${ChessPuzzles.ALL.size}  •  Niz: ${state.stats.puzzleStreak}  •  Rekord: ${state.stats.bestPuzzleStreak}",
+                        "${state.puzzleIndex + 1} / ${ChessPuzzles.ALL.size}  •  ${s.streakLabel}: ${state.stats.puzzleStreak}  •  ${s.recordLabel}: ${state.stats.bestPuzzleStreak}",
                         color = MutedText,
-                        fontSize = 12.sp
+                        fontSize = 11.5.sp
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        // Difficulty tier filter chips (Lako -> Super teško)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            tierOptions.forEach { (key, label) ->
+                val active = selectedTier == key
+                val count = if (key == "ALL") ChessPuzzles.ALL.size
+                else ChessPuzzles.ALL.count { it.difficultyLabel == key }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) GoldSoft else SurfaceCard)
+                        .border(if (active) 1.5.dp else 1.dp, if (active) GoldAccent else SurfaceBorder, RoundedCornerShape(10.dp))
+                        .clickable {
+                            selectedTier = key
+                            val firstMatch = ChessPuzzles.ALL.indices.firstOrNull {
+                                key == "ALL" || ChessPuzzles.ALL[it].difficultyLabel == key
+                            }
+                            if (firstMatch != null && (key != "ALL" && puzzle.difficultyLabel != key)) {
+                                onSelectPuzzleIndex(firstMatch)
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "$label ($count)",
+                        color = if (active) GoldAccent else IvoryText,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
 
         // Puzzle title & tags
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 4.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SurfaceCard)
                 .border(1.dp, SurfaceBorder, RoundedCornerShape(12.dp))
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
+            val localizedDiff = when (puzzle.difficultyLabel) {
+                "Lako" -> s.diffEasy
+                "Srednje" -> s.diffMedium
+                "Teško" -> s.diffHard
+                "Vrlo teško" -> s.diffVeryHard
+                "Super teško" -> s.diffSuperHard
+                else -> puzzle.difficultyLabel
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TagBadge(puzzle.category, GoldAccent, GoldSoft)
-                TagBadge(puzzle.difficultyLabel, IvoryText, Color(0xFFEBE8E1))
+                TagBadge(localizedDiff, IvoryText, Color(0xFFEBE8E1))
                 if (puzzle.id in state.solvedPuzzleIds) {
-                    TagBadge("✓ Riješeno", WinGreen, Color(0xFFE8F5ED))
+                    TagBadge(s.solvedBadge, WinGreen, Color(0xFFE8F5ED))
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(puzzle.title, color = IvoryText, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            Spacer(Modifier.height(5.dp))
+            Text(puzzle.title, color = IvoryText, fontWeight = FontWeight.ExtraBold, fontSize = 16.5.sp)
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         ChessBoardView(
             snapshot = state.puzzleBoardSnapshot,
@@ -125,7 +208,7 @@ fun PuzzleScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // Feedback Box
         val feedbackBorder = when {
@@ -141,10 +224,11 @@ fun PuzzleScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 4.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(feedbackBg)
                 .border(1.2.dp, feedbackBorder, RoundedCornerShape(12.dp))
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
             Text(
                 state.puzzleFeedback,
@@ -153,15 +237,15 @@ fun PuzzleScreen(
                     state.puzzleWrongFlash -> DangerRed
                     else -> IvoryText
                 },
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
             if (state.puzzleShowHint && !state.puzzleSolvedCurrent) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
-                    "Savjet: ${puzzle.hint}",
+                    "${s.hintPrefix}: ${puzzle.hint}",
                     color = GoldAccent,
-                    fontSize = 13.sp
+                    fontSize = 12.sp
                 )
             }
         }
@@ -170,8 +254,10 @@ fun PuzzleScreen(
 
         // Controls
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 onClick = onShowHint,
@@ -180,7 +266,7 @@ fun PuzzleScreen(
             ) {
                 Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = GoldAccent)
                 Spacer(Modifier.width(4.dp))
-                Text("Savjet", color = GoldAccent)
+                Text(s.hint, color = GoldAccent, maxLines = 1)
             }
             OutlinedButton(
                 onClick = onRetry,
@@ -188,22 +274,22 @@ fun PuzzleScreen(
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = null, tint = IvoryText)
                 Spacer(Modifier.width(4.dp))
-                Text("Ponovo", color = IvoryText)
+                Text(s.retry, color = IvoryText, maxLines = 1)
             }
             Button(
-                onClick = onNext,
+                onClick = ::goNextInTier,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (state.puzzleSolvedCurrent) WinGreen else GoldAccent,
                     contentColor = Color.White
                 ),
                 modifier = Modifier.weight(1.2f)
             ) {
-                Text("Sljedeća", fontWeight = FontWeight.Bold)
+                Text(s.next, fontWeight = FontWeight.Bold, maxLines = 1)
                 Spacer(Modifier.width(4.dp))
                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 

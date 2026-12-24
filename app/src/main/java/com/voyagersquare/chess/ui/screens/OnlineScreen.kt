@@ -588,10 +588,41 @@ private fun OnlineGameView(
             pieceStyle = settings.pieceStyle,
             showCoordinates = settings.showCoordinates,
             showLegalMoves = settings.showLegalMoves,
+            allowDragColor = state.myColor,
             onSquareTapped = vm::onSquareTapped,
             onPieceDragged = vm::onPieceDragged,
+            onPiecePickup = vm::onPiecePickup,
+            onPieceSlide = vm::onPieceSlide,
             modifier = Modifier.fillMaxWidth()
         )
+
+        if (state.preMoveCount > 0) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFE6F4FE))
+                    .border(1.dp, Color(0xFF1E6BB8).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = vm::clearPreMoves)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "${com.voyagersquare.chess.i18n.LocalStrings.current.premoveQueuedPrefix}: ${state.preMoveCount}",
+                    color = Color(0xFF1E6BB8),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    com.voyagersquare.chess.i18n.LocalStrings.current.clearPremoves,
+                    color = Color(0xFF1E6BB8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
 
         Spacer(Modifier.height(6.dp))
 
@@ -629,7 +660,7 @@ private fun OnlineGameView(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (state.moveHistory.isEmpty()) {
-                Text("Partija je počela — sretno!", color = MutedText, fontSize = 11.sp)
+                Text(com.voyagersquare.chess.i18n.LocalStrings.current.firstMovePrompt, color = MutedText, fontSize = 11.sp)
             } else {
                 state.moveHistory.forEachIndexed { idx, rec ->
                     if (rec.color == PieceColor.WHITE) {
@@ -653,11 +684,12 @@ private fun OnlineGameView(
 
         Spacer(Modifier.height(6.dp))
 
+        val loc = com.voyagersquare.chess.i18n.LocalStrings.current
         if (state.viewingMoveIndex != -1) {
             val reviewLabel = if (state.viewingMoveIndex == -2) {
-                "Pregled: početna pozicija (drži Naprijed za povratak)"
+                loc.startPosReview
             } else {
-                "Pregled poteza ${state.viewingMoveIndex + 1}/${state.moveHistory.size} (drži Naprijed do kraja)"
+                "${loc.moveReviewPrefix} ${state.viewingMoveIndex + 1}/${state.moveHistory.size}"
             }
             Box(
                 modifier = Modifier
@@ -689,11 +721,11 @@ private fun OnlineGameView(
                     onClick = vm::leaveOnlineGame,
                     colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
                 ) {
-                    Text("Povratak u online predvorje", fontWeight = FontWeight.Bold)
+                    Text(loc.backToLobby, fontWeight = FontWeight.Bold)
                 }
             }
         } else {
-            val turnText = if (state.boardSnapshot.turn == state.myColor) "Tvoj potez!" else "Čekam protivnika..."
+            val turnText = if (state.boardSnapshot.turn == state.myColor) loc.yourTurn else loc.waitingOpponent
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -703,7 +735,7 @@ private fun OnlineGameView(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    if (state.isSendingMove) "Šaljem potez na Lichess..." else turnText,
+                    if (state.isSendingMove) "..." else turnText,
                     color = if (state.boardSnapshot.turn == state.myColor) WinGreen else MutedText,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
@@ -725,13 +757,13 @@ private fun OnlineGameView(
         ) {
             HoldRepeatActionButton(
                 icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                label = "Nazad",
+                label = loc.back,
                 enabled = state.canHistoryBack,
                 onStep = vm::historyStepBack
             )
             HoldRepeatActionButton(
                 icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                label = "Naprijed",
+                label = loc.forward,
                 enabled = state.canHistoryForward,
                 onStep = vm::historyStepForward
             )

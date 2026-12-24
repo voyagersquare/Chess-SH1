@@ -51,10 +51,11 @@ fun GuideScreen(onBack: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val s = com.voyagersquare.chess.i18n.LocalStrings.current
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Natrag", tint = IvoryText)
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = s.back, tint = IvoryText)
             }
-            Text("Pravila i vodič kroz šah", color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            Text(s.guideHeader, color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 19.sp)
         }
 
         Column(

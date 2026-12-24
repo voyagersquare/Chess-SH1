@@ -6,10 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.voyagersquare.chess.audio.SoundManager
 import com.voyagersquare.chess.data.PreferencesManager
 import com.voyagersquare.chess.data.SavedGame
+import com.voyagersquare.chess.engine.BookMoveSuggestion
 import com.voyagersquare.chess.engine.ChessAI
 import com.voyagersquare.chess.engine.ChessBoard
 import com.voyagersquare.chess.engine.ChessPuzzles
+import com.voyagersquare.chess.engine.MasterGame
+import com.voyagersquare.chess.engine.OpeningBook
+import com.voyagersquare.chess.engine.OpeningInfo
 import com.voyagersquare.chess.engine.StockfishEngine
+import com.voyagersquare.chess.i18n.stringsFor
 import com.voyagersquare.chess.model.AppScreen
 import com.voyagersquare.chess.model.ChessPuzzle
 import com.voyagersquare.chess.model.CustomTimeSetting
@@ -51,7 +56,9 @@ data class BoardSnapshot(
     val hintFrom: Square,
     val hintTo: Square,
     val isFlipped: Boolean,
-    val variant: GameVariant
+    val variant: GameVariant,
+    val preMoves: List<Pair<Square, Square>> = emptyList(),
+    val bookPopupSquare: Square = Square.NONE
 )
 
 data class ChessUiState(
@@ -97,6 +104,11 @@ data class ChessUiState(
     val showGameOverDialog: Boolean = false,
     val fenString: String = ChessBoard.STANDARD_START_FEN,
     val pgnString: String = "",
+    // Opening book & master games & unlimited pre-moves
+    val currentOpening: OpeningInfo? = null,
+    val bookMoves: List<BookMoveSuggestion> = emptyList(),
+    val bookMoveIndices: Set<Int> = emptySet(),
+    val preMoveCount: Int = 0,
     // Puzzle Trainer State
     val puzzleIndex: Int = 0,
     val activePuzzle: ChessPuzzle = ChessPuzzles.ALL.first(),
@@ -144,6 +156,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     private var board = ChessBoard(GameVariant.STANDARD)
     private var startFen: String = ChessBoard.STANDARD_START_FEN
     private var redoStack = ArrayList<Move>()
+    private val preMoveQueue = ArrayList<Pair<Square, Square>>()
     private var selectedSquare: Square = Square.NONE
     private var currentLegalFromSelected: List<Move> = emptyList()
     private var hintFrom: Square = Square.NONE
@@ -249,6 +262,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
         startFen = board.toFen()
         redoStack.clear()
+        preMoveQueue.clear()
         selectedSquare = Square.NONE
         currentLegalFromSelected = emptyList()
         hintFrom = Square.NONE
@@ -287,7 +301,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             claimDrawReason = null,
             pendingPromotion = null,
             showGameOverDialog = false,
-            hasSavedGame = true
+            hasSavedGame = true,
+            preMoveCount = 0
         )
 
         syncGameState(recomputeEval = true, forceEvaluateStatus = true)
@@ -313,6 +328,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             board.applyUciMove(uci)
         }
         redoStack.clear()
+        preMoveQueue.clear()
         selectedSquare = Square.NONE
         currentLegalFromSelected = emptyList()
         hintFrom = Square.NONE
@@ -333,7 +349,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             whiteTimeMs = saved.whiteTimeMs,
             blackTimeMs = saved.blackTimeMs,
             pendingPromotion = null,
-            showGameOverDialog = false
+            showGameOverDialog = false,
+            preMoveCount = 0
         )
 
         syncGameState(recomputeEval = true, forceEvaluateStatus = true)
@@ -346,17 +363,75 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onPiecePickup() = sound.playPickup()
+    fun onPieceSlide() = sound.playSlide()
+
+    fun clearPreMoves() {
+        if (preMoveQueue.isEmpty()) return
+        preMoveQueue.clear()
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        syncGameState(recomputeEval = false)
+    }
+
+    fun playBookMove(uci: String) {
+        val st = _uiState.value
+        if (st.status.isGameOver || st.isAiThinking || viewingMoveIndex != -1) return
+        if (st.activeMode == GameMode.VS_AI && board.turn != st.playerColor) return
+        val move = board.generateLegalMoves(board.turn).firstOrNull { it.toUci() == uci } ?: return
+        executeMove(move)
+    }
+
+    private fun isPreMoveMode(): Boolean {
+        val st = _uiState.value
+        return !st.status.isGameOver && st.activeMode == GameMode.VS_AI && (board.turn != st.playerColor || st.isAiThinking)
+    }
+
+    private fun virtualPieceAtAfterPreMoves(sq: Square): Piece? {
+        val pieces = board.squares.copyOf()
+        for ((from, to) in preMoveQueue) {
+            pieces[to.index] = pieces[from.index]
+            pieces[from.index] = null
+        }
+        return pieces.getOrNull(sq.index)
+    }
+
     // --- Board Interaction (Game) ---
     fun onSquareTapped(sq: Square) {
         val st = _uiState.value
-        if (st.status.isGameOver || st.isAiThinking || st.pendingPromotion != null) return
+        if (st.status.isGameOver || st.pendingPromotion != null) return
         if (viewingMoveIndex != -1) {
             // Return to live position on tap
             viewingMoveIndex = -1
-            syncGameState()
+            syncGameState(recomputeEval = false)
             return
         }
-        if (st.activeMode == GameMode.VS_AI && board.turn != st.playerColor) return
+
+        // Unlimited Pre-Move queueing when waiting for AI!
+        if (isPreMoveMode()) {
+            if (selectedSquare.isValid() && selectedSquare != sq) {
+                val p = virtualPieceAtAfterPreMoves(selectedSquare)
+                if (p != null && p.color == st.playerColor) {
+                    preMoveQueue.add(selectedSquare to sq)
+                    sound.playPremove()
+                    selectedSquare = Square.NONE
+                    currentLegalFromSelected = emptyList()
+                    syncGameState(recomputeEval = false)
+                    return
+                }
+            }
+            val tappedPiece = virtualPieceAtAfterPreMoves(sq)
+            if (tappedPiece != null && tappedPiece.color == st.playerColor) {
+                selectedSquare = sq
+                currentLegalFromSelected = emptyList()
+                sound.playPickup()
+            } else {
+                selectedSquare = Square.NONE
+                currentLegalFromSelected = emptyList()
+            }
+            syncGameState(recomputeEval = false)
+            return
+        }
 
         // Try completing a move if a legal target was tapped
         if (selectedSquare.isValid()) {
@@ -372,6 +447,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         if (piece != null && piece.color == board.turn) {
             selectedSquare = sq
             currentLegalFromSelected = board.legalMovesFrom(sq)
+            sound.playPickup()
         } else {
             selectedSquare = Square.NONE
             currentLegalFromSelected = emptyList()
@@ -381,9 +457,21 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onPieceDragged(from: Square, to: Square) {
         val st = _uiState.value
-        if (st.status.isGameOver || st.isAiThinking || st.pendingPromotion != null || viewingMoveIndex != -1) return
-        if (st.activeMode == GameMode.VS_AI && board.turn != st.playerColor) return
+        if (st.status.isGameOver || st.pendingPromotion != null || viewingMoveIndex != -1) return
         if (from == to) return
+
+        // Unlimited Pre-Move queueing via drag when AI is thinking!
+        if (isPreMoveMode()) {
+            val p = virtualPieceAtAfterPreMoves(from)
+            if (p != null && p.color == st.playerColor) {
+                preMoveQueue.add(from to to)
+                sound.playPremove()
+                selectedSquare = Square.NONE
+                currentLegalFromSelected = emptyList()
+                syncGameState(recomputeEval = false)
+            }
+            return
+        }
 
         val moves = board.legalMovesFrom(from).filter { it.to == to }
         if (moves.isNotEmpty()) {
@@ -418,6 +506,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun executeMove(move: Move) {
+        val movesBeforeUci = board.moveHistory.map { it.move.toUci() }
+        val isBook = board.variant == GameVariant.STANDARD &&
+            OpeningBook.isMoveInBook(movesBeforeUci, move.toUci())
         val moverColor = board.turn
         val record = board.applyMove(move) ?: return
         redoStack.clear()
@@ -442,6 +533,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         when {
             status.isGameOver -> {
                 stopClock()
+                preMoveQueue.clear()
                 val win = status.winner == null || status.winner == _uiState.value.playerColor
                 sound.playGameOver(win)
                 handleGameOverStats(status)
@@ -451,6 +543,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             record.isCheck -> sound.playCheck()
             move.isCastle -> sound.playCastle()
             record.captured != null -> sound.playCapture()
+            isBook && curState.settings.showBookMoves -> sound.playBookMove()
             else -> sound.playMove()
         }
 
@@ -468,8 +561,27 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             persistCurrentGame()
         }
 
-        if (!status.isGameOver && _uiState.value.activeMode == GameMode.VS_AI && board.turn != _uiState.value.playerColor) {
-            triggerAiMove()
+        if (!status.isGameOver && _uiState.value.activeMode == GameMode.VS_AI) {
+            if (board.turn != _uiState.value.playerColor) {
+                triggerAiMove()
+            } else if (preMoveQueue.isNotEmpty()) {
+                // Auto-execute the next queued pre-move!
+                val (pFrom, pTo) = preMoveQueue.removeAt(0)
+                val matching = board.legalMovesFrom(pFrom).filter { it.to == pTo }
+                val autoMove = matching.firstOrNull { it.promotion == PieceType.QUEEN } ?: matching.firstOrNull()
+                if (autoMove != null) {
+                    viewModelScope.launch {
+                        delay(70L)
+                        if (!_uiState.value.status.isGameOver && board.turn == _uiState.value.playerColor) {
+                            executeMove(autoMove)
+                        }
+                    }
+                } else {
+                    // Pre-move became illegal — cancel remaining queue safely
+                    preMoveQueue.clear()
+                    syncGameState(recomputeEval = false)
+                }
+            }
         }
     }
 
@@ -484,6 +596,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val variant = board.variant
         val snapshotBoard = board.copy()
         val useSf = shouldUseStockfish(variant, difficulty)
+        val movesUci = board.moveHistory.map { it.move.toUci() }
         _uiState.value = _uiState.value.copy(
             isAiThinking = true,
             activeEngineLabel = if (useSf) "Stockfish 19" else "Ugrađeni AI"
@@ -492,7 +605,16 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         aiJob = viewModelScope.launch {
             val startMs = System.currentTimeMillis()
             val bestMove = withContext(Dispatchers.IO) {
-                if (useSf) {
+                // Use Opening Book for AI on difficulties that enable it!
+                val bookMove = if (difficulty.useOpeningBook && variant == GameVariant.STANDARD) {
+                    val suggestions = OpeningBook.bookMovesFor(movesUci, snapshotBoard)
+                    if (suggestions.isNotEmpty()) {
+                        val pick = suggestions.take(3).random()
+                        snapshotBoard.generateLegalMoves(snapshotBoard.turn).firstOrNull { it.toUci() == pick.uci }
+                    } else null
+                } else null
+
+                bookMove ?: if (useSf) {
                     stockfish.findBestMove(
                         board = snapshotBoard,
                         difficulty = difficulty,
@@ -502,9 +624,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                     ai.findBestMove(snapshotBoard, difficulty)
                 }
             }
-            // Short natural delay so moves feel fluid instead of jarring instant jumps
+            // Short natural delay so moves feel fluid & give time to queue pre-moves
             val elapsed = System.currentTimeMillis() - startMs
-            val minThink = if (difficulty.level <= 2) 320L else 180L
+            val minThink = if (difficulty.level <= 2) 320L else 220L
             if (elapsed < minThink) delay(minThink - elapsed)
 
             _uiState.value = _uiState.value.copy(isAiThinking = false)
@@ -518,6 +640,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     fun undoMove() {
         if (board.moveHistory.isEmpty()) return
         aiJob?.cancel()
+        preMoveQueue.clear()
         _uiState.value = _uiState.value.copy(isAiThinking = false, pendingPromotion = null, showGameOverDialog = false)
 
         if (_uiState.value.activeMode == GameMode.VS_AI) {
@@ -547,6 +670,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     fun redoMove() {
         if (redoStack.isEmpty() || _uiState.value.isAiThinking) return
+        preMoveQueue.clear()
         val next = redoStack.removeAt(redoStack.lastIndex)
         board.applyMove(next)
         if (_uiState.value.activeMode == GameMode.VS_AI && board.turn != _uiState.value.playerColor && redoStack.isNotEmpty()) {
@@ -685,6 +809,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.status.isGameOver) return
         stopClock()
         aiJob?.cancel()
+        preMoveQueue.clear()
         val loser = if (_uiState.value.activeMode == GameMode.VS_AI) {
             _uiState.value.playerColor
         } else {
@@ -698,7 +823,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             status = status,
             showGameOverDialog = true,
             isAiThinking = false,
-            hasSavedGame = false
+            hasSavedGame = false,
+            preMoveCount = 0
         )
         syncGameState(recomputeEval = false)
     }
@@ -707,11 +833,21 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(showGameOverDialog = false)
     }
 
-    fun loadFenPosition(fen: String) {
+    fun loadFenPosition(fen: String): Boolean {
+        val str = stringsFor(_uiState.value.settings.language)
+        val trimmed = fen.trim()
+        if (trimmed.isEmpty()) {
+            showToast(str.clipboardEmpty)
+            return false
+        }
         val testBoard = ChessBoard(_uiState.value.activeVariant)
-        if (!testBoard.loadFen(fen)) {
-            showToast("Neispravan FEN zapis.")
-            return
+        if (!testBoard.loadFen(trimmed)) {
+            // Try loading as PGN if user accidentally pasted PGN into the FEN box
+            if (trimmed.contains("1.") && loadPgnGame(trimmed)) {
+                return true
+            }
+            showToast(str.invalidFen)
+            return false
         }
         startNewGame(
             variant = _uiState.value.activeVariant,
@@ -719,23 +855,35 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             difficulty = _uiState.value.activeDifficulty,
             timeControl = TimeControl.UNLIMITED,
             colorChoice = PlayerColorChoice.WHITE,
-            customFen = fen
+            customFen = trimmed
         )
-        showToast("FEN pozicija uspješno učitana!")
+        showToast(str.fenLoaded)
+        return true
     }
 
-    fun loadPgnGame(pgn: String) {
+    fun loadPgnGame(pgn: String): Boolean {
+        val str = stringsFor(_uiState.value.settings.language)
+        val trimmed = pgn.trim()
+        if (trimmed.isEmpty()) {
+            showToast(str.clipboardEmpty)
+            return false
+        }
         val parsed = ChessBoard(GameVariant.STANDARD)
-        if (!parsed.loadPgn(pgn)) {
-            showToast("Neispravan PGN zapis — provjeri poteze.")
-            return
+        if (!parsed.loadPgn(trimmed)) {
+            // Fallback: if clipboard actually held a FEN string, load it as FEN!
+            if (trimmed.count { it == '/' } == 7 && loadFenPosition(trimmed)) {
+                return true
+            }
+            showToast(str.invalidPgn)
+            return false
         }
         aiJob?.cancel()
         stopClock()
+        preMoveQueue.clear()
 
         // Preserve starting FEN if PGN had [FEN "..."] header
-        val fenMatch = Regex("\\[FEN\\s+\"([^\"]+)\"\\]").find(pgn)
-        startFen = fenMatch?.groupValues?.get(1) ?: ChessBoard.STANDARD_START_FEN
+        val fenMatch = Regex("\\[FEN\\s+\"([^\"]+)\"\\]", RegexOption.IGNORE_CASE).find(trimmed)
+        startFen = fenMatch?.groupValues?.get(1)?.trim() ?: ChessBoard.STANDARD_START_FEN
         board = parsed
         redoStack.clear()
         selectedSquare = Square.NONE
@@ -757,10 +905,34 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             clockRunning = false,
             isAiThinking = false,
             pendingPromotion = null,
-            showGameOverDialog = false
+            showGameOverDialog = false,
+            preMoveCount = 0
         )
         syncGameState(recomputeEval = true, forceEvaluateStatus = true)
-        showToast("PGN učitan (${board.moveHistory.size} polupoteza)! Koristi Nazad / Naprijed za pregled.")
+        showToast("${str.pgnLoaded} (${board.moveHistory.size})")
+        return true
+    }
+
+    fun loadFromClipboardText(rawText: String): Boolean {
+        val text = rawText.replace("\uFEFF", "").replace("\u00A0", " ").trim()
+        val str = stringsFor(_uiState.value.settings.language)
+        if (text.isEmpty()) {
+            showToast(str.clipboardEmpty)
+            return false
+        }
+        // Heuristic: 7 slashes with no PGN tags = FEN
+        val looksLikeFen = text.lines().size == 1 && text.count { it == '/' } == 7 && !text.contains("[Event")
+        return if (looksLikeFen) {
+            loadFenPosition(text)
+        } else {
+            loadPgnGame(text)
+        }
+    }
+
+    fun loadMasterGame(game: MasterGame) {
+        if (loadPgnGame(game.pgn)) {
+            showToast("${game.white} – ${game.black} (${game.year}) • ${game.eco}")
+        }
     }
 
     // --- Chess Clock ---
@@ -881,6 +1053,45 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             Square.NONE
         }
 
+        val allUci = board.moveHistory.map { it.move.toUci() }
+        val activeMode = _uiState.value.activeMode
+        val showBook = _uiState.value.settings.showBookMoves &&
+            board.variant == GameVariant.STANDARD &&
+            (activeMode == GameMode.VS_AI || activeMode == GameMode.ANALYSIS) &&
+            startFen == ChessBoard.STANDARD_START_FEN
+
+        val displayPlyCount = when {
+            viewingMoveIndex == -2 -> 0
+            viewingMoveIndex in board.moveHistory.indices -> viewingMoveIndex + 1
+            else -> board.moveHistory.size
+        }
+        val displayUci = allUci.take(displayPlyCount)
+        val bookIndices = if (showBook && allUci.isNotEmpty()) {
+            val set = HashSet<Int>()
+            for (i in allUci.indices) {
+                if (OpeningBook.isMoveInBook(allUci.subList(0, i), allUci[i])) {
+                    set.add(i)
+                } else {
+                    break
+                }
+            }
+            set
+        } else {
+            emptySet()
+        }
+        val activeMoveIdx = when {
+            viewingMoveIndex == -2 -> -1
+            viewingMoveIndex in board.moveHistory.indices -> viewingMoveIndex
+            else -> board.moveHistory.lastIndex
+        }
+        val bookPopupSq = if (showBook && activeMoveIdx in bookIndices && lastRec != null) {
+            lastRec.move.to
+        } else {
+            Square.NONE
+        }
+        val currentOpening = if (showBook) OpeningBook.detectOpening(displayUci) else null
+        val bookSuggestions = if (showBook) OpeningBook.bookMovesFor(displayUci, displayBoard) else emptyList()
+
         val snap = BoardSnapshot(
             pieces = displayBoard.squares.toList(),
             turn = displayBoard.turn,
@@ -895,7 +1106,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             hintFrom = if (viewingMoveIndex == -1) hintFrom else Square.NONE,
             hintTo = if (viewingMoveIndex == -1) hintTo else Square.NONE,
             isFlipped = isFlipped,
-            variant = board.variant
+            variant = board.variant,
+            preMoves = if (viewingMoveIndex == -1) preMoveQueue.toList() else emptyList(),
+            bookPopupSquare = bookPopupSq
         )
 
         val liveStatus = if (!forceEvaluateStatus && (
@@ -950,7 +1163,11 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 blackName = if (_uiState.value.activeMode == GameMode.VS_AI && _uiState.value.playerColor == PieceColor.WHITE)
                     "AI (${_uiState.value.activeDifficulty.title})" else "Crni",
                 result = resultStr
-            )
+            ),
+            currentOpening = currentOpening,
+            bookMoves = bookSuggestions,
+            bookMoveIndices = bookIndices,
+            preMoveCount = preMoveQueue.size
         )
 
         if (recomputeEval) {

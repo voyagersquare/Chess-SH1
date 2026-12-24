@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voyagersquare.chess.engine.ChessPuzzles
+import com.voyagersquare.chess.i18n.LocalStrings
 import com.voyagersquare.chess.model.AppScreen
 import com.voyagersquare.chess.model.Difficulty
 import com.voyagersquare.chess.model.GameMode
@@ -50,6 +51,7 @@ import com.voyagersquare.chess.model.PieceType
 import com.voyagersquare.chess.model.PlayerColorChoice
 import com.voyagersquare.chess.model.TimeControl
 import com.voyagersquare.chess.ui.components.ChessPieceIcon
+import com.voyagersquare.chess.ui.theme.DangerRed
 import com.voyagersquare.chess.ui.theme.GoldAccent
 import com.voyagersquare.chess.ui.theme.GoldSoft
 import com.voyagersquare.chess.ui.theme.IvoryText
@@ -75,6 +77,8 @@ fun HomeScreen(
     onNavigate: (AppScreen) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val s = LocalStrings.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -82,13 +86,13 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
-        // Header
+        // Header — renamed to Chess-SH1
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -106,25 +110,27 @@ fun HomeScreen(
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
-                        "Šah",
+                        s.appName,
                         color = IvoryText,
-                        fontSize = 24.sp,
+                        fontSize = 23.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.4.sp
                     )
                     Text(
-                        text = if (state.stockfishAvailable) "Stockfish 19 • FIDE • 6 dizajna figura" else "FIDE pravila • Varijante • 6 dizajna figura",
+                        text = s.tagline,
                         color = MutedText,
-                        fontSize = 11.5.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
             Row {
                 IconButton(onClick = { onNavigate(AppScreen.STATS) }) {
-                    Icon(Icons.Outlined.BarChart, contentDescription = "Statistika", tint = IvoryText)
+                    Icon(Icons.Outlined.BarChart, contentDescription = s.statsTitle, tint = IvoryText)
                 }
                 IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "Postavke", tint = IvoryText)
+                    Icon(Icons.Outlined.Settings, contentDescription = s.settings, tint = IvoryText)
                 }
             }
         }
@@ -145,8 +151,8 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Nastavi spremljenu partiju", color = GoldAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Tvoja posljednja partija čeka na ploči.", color = IvoryText.copy(alpha = 0.8f), fontSize = 12.sp)
+                    Text(s.resumeSavedTitle, color = GoldAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(s.resumeSavedSubtitle, color = IvoryText.copy(alpha = 0.8f), fontSize = 12.sp)
                 }
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(28.dp))
             }
@@ -154,7 +160,7 @@ fun HomeScreen(
         }
 
         // Mode selector
-        SectionTitle("Način igre")
+        SectionTitle(s.sectionMode)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -177,9 +183,9 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = when (mode) {
-                            GameMode.VS_AI -> "Protiv AI"
-                            GameMode.LOCAL_2P -> "2 igrača"
-                            GameMode.ANALYSIS -> "Analiza"
+                            GameMode.VS_AI -> s.modeVsAi
+                            GameMode.LOCAL_2P -> s.modeLocal2p
+                            GameMode.ANALYSIS -> s.modeAnalysis
                         },
                         color = if (selected) GoldAccent else IvoryText,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -193,7 +199,7 @@ fun HomeScreen(
         Spacer(Modifier.height(16.dp))
 
         // Variant selector
-        SectionTitle("Varijanta šaha")
+        SectionTitle(s.sectionVariant)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -240,7 +246,7 @@ fun HomeScreen(
         // Difficulty selector (only relevant in VS_AI)
         if (state.selectedMode == GameMode.VS_AI) {
             Spacer(Modifier.height(16.dp))
-            SectionTitle("Težina protivnika")
+            SectionTitle(s.sectionDifficulty)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -285,13 +291,18 @@ fun HomeScreen(
             )
 
             Spacer(Modifier.height(14.dp))
-            SectionTitle("Tvoja boja figura")
+            SectionTitle(s.sectionColor)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PlayerColorChoice.entries.forEach { choice ->
                     val selected = state.selectedColorChoice == choice
+                    val colorLabel = when (choice) {
+                        PlayerColorChoice.WHITE -> s.colorWhite
+                        PlayerColorChoice.RANDOM -> s.colorRandom
+                        PlayerColorChoice.BLACK -> s.colorBlack
+                    }
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -310,7 +321,7 @@ fun HomeScreen(
                         Text(choice.glyph, fontSize = 18.sp, color = if (selected) GoldAccent else IvoryText)
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            choice.title,
+                            colorLabel,
                             color = if (selected) GoldAccent else IvoryText,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 13.sp
@@ -322,7 +333,7 @@ fun HomeScreen(
 
         // Time control selector (available in ALL modes, including Analysis)
         Spacer(Modifier.height(16.dp))
-        SectionTitle("Vremenska kontrola (šahovski sat)")
+        SectionTitle(s.sectionTimeControl)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -333,7 +344,7 @@ fun HomeScreen(
                 val selected = state.selectedTimeControl == tc
                 val isCustom = tc == TimeControl.CUSTOM
                 val titleText = if (isCustom) state.customTime.label() else tc.label
-                val subText = if (isCustom) "Ručno" else tc.category
+                val subText = if (isCustom) s.manualLabel else tc.category
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -345,11 +356,7 @@ fun HomeScreen(
                             shape = RoundedCornerShape(10.dp)
                         )
                         .clickable {
-                            if (isCustom) {
-                                onOpenCustomTime()
-                            } else {
-                                onSelectTimeControl(tc)
-                            }
+                            if (isCustom) onOpenCustomTime() else onSelectTimeControl(tc)
                         }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
@@ -385,7 +392,7 @@ fun HomeScreen(
             Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                "Započni partiju",
+                s.startGame,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold
             )
@@ -407,13 +414,13 @@ fun HomeScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "🌐 Igraj online (Lichess.org)",
+                    s.playOnlineTitle,
                     color = WinGreen,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
                 )
                 Text(
-                    "Besplatni server • pravi igrači, prijatelji i Lichess AI",
+                    s.playOnlineSubtitle,
                     color = MutedText,
                     fontSize = 12.sp
                 )
@@ -430,15 +437,15 @@ fun HomeScreen(
         ) {
             QuickTile(
                 icon = { Icon(Icons.Outlined.Extension, contentDescription = null, tint = WinGreen, modifier = Modifier.size(26.dp)) },
-                title = "Zagonetke",
-                subtitle = "${state.solvedPuzzleIds.size}/${ChessPuzzles.ALL.size} riješeno",
+                title = s.puzzlesTitle,
+                subtitle = "${state.solvedPuzzleIds.size}/${ChessPuzzles.ALL.size} ${s.solvedSuffix}",
                 onClick = { onNavigate(AppScreen.PUZZLES) },
                 modifier = Modifier.weight(1f)
             )
             QuickTile(
                 icon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(26.dp)) },
-                title = "Pravila i vodič",
-                subtitle = "Modovi, figure, remi",
+                title = s.guideTitle,
+                subtitle = s.guideSubtitle,
                 onClick = { onNavigate(AppScreen.GUIDE) },
                 modifier = Modifier.weight(1f)
             )
@@ -457,10 +464,10 @@ fun HomeScreen(
                 .padding(vertical = 12.dp, horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            MiniStat("Pobjede", state.stats.wins.toString(), WinGreen)
-            MiniStat("Remi", state.stats.draws.toString(), GoldAccent)
-            MiniStat("Porazi", state.stats.losses.toString(), Color(0xFFE05252))
-            MiniStat("Niz", state.stats.puzzleStreak.toString(), IvoryText)
+            MiniStat(s.statWins, state.stats.wins.toString(), WinGreen)
+            MiniStat(s.statDraws, state.stats.draws.toString(), GoldAccent)
+            MiniStat(s.statLosses, state.stats.losses.toString(), DangerRed)
+            MiniStat(s.statStreak, state.stats.puzzleStreak.toString(), IvoryText)
         }
 
         Spacer(Modifier.height(14.dp))

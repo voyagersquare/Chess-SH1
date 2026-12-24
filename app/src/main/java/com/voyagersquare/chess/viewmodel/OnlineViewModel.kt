@@ -98,7 +98,8 @@ data class OnlineUiState(
         variant = GameVariant.STANDARD
     ),
     val pendingPromotion: PendingPromotion? = null,
-    val isSendingMove: Boolean = false
+    val isSendingMove: Boolean = false,
+    val preMoveCount: Int = 0
 ) {
     val isGameFinished: Boolean
         get() = gameStatus != "created" && gameStatus != "started"
@@ -145,9 +146,26 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     private var legalFromSelected: List<Move> = emptyList()
     private var viewingMoveIndex = -1
     private var lastSyncedMoveCount = 0
+    private val preMoveQueue = ArrayList<Pair<Square, Square>>()
 
     private val _uiState = MutableStateFlow(OnlineUiState())
     val uiState: StateFlow<OnlineUiState> = _uiState.asStateFlow()
+
+    fun syncSoundSettings(soundEnabled: Boolean, hapticsEnabled: Boolean) {
+        sound.soundEnabled = soundEnabled
+        sound.hapticsEnabled = hapticsEnabled
+    }
+
+    fun onPiecePickup() = sound.playPickup()
+    fun onPieceSlide() = sound.playSlide()
+
+    fun clearPreMoves() {
+        if (preMoveQueue.isEmpty()) return
+        preMoveQueue.clear()
+        selectedSquare = Square.NONE
+        legalFromSelected = emptyList()
+        _uiState.value = _uiState.value.copy(preMoveCount = 0, boardSnapshot = makeSnapshot())
+    }
 
     init {
         val settings = prefs.loadSettings()
@@ -395,6 +413,7 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         legalFromSelected = emptyList()
         viewingMoveIndex = -1
         lastSyncedMoveCount = 0
+        preMoveQueue.clear()
 
         _uiState.value = _uiState.value.copy(
             activeGameId = gameId,
@@ -408,7 +427,8 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             canHistoryBack = false,
             canHistoryForward = false,
             pendingPromotion = null,
-            isSendingMove = false
+            isSendingMove = false,
+            preMoveCount = 0
         )
 
         gameStreamJob = viewModelScope.launch(Dispatchers.IO) {
@@ -491,6 +511,7 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         val finishedNow = state.status != "created" && state.status != "started"
         if (finishedNow && !_uiState.value.isGameFinished) {
             clockJob?.cancel()
+            preMoveQueue.clear()
             val won = (state.winner == "white" && myColor == PieceColor.WHITE) ||
                 (state.winner == "black" && myColor == PieceColor.BLACK)
             sound.playGameOver(won || state.winner == null)
@@ -519,13 +540,28 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             blackCaptured = bCap,
             materialBalance = board.materialBalance(),
             boardSnapshot = makeSnapshot(),
-            isSendingMove = false
+            isSendingMove = false,
+            preMoveCount = preMoveQueue.size
         )
 
         if (!finishedNow && board.moveHistory.size >= 2) {
             startClockTick()
         } else {
             clockJob?.cancel()
+        }
+
+        // Auto-submit next queued pre-move online!
+        if (!finishedNow && movedNow && board.turn == myColor && preMoveQueue.isNotEmpty()) {
+            val (pFrom, pTo) = preMoveQueue.removeAt(0)
+            val matching = board.legalMovesFrom(pFrom).filter { it.to == pTo }
+            val move = matching.firstOrNull { it.promotion == PieceType.QUEEN } ?: matching.firstOrNull()
+            if (move != null) {
+                _uiState.value = _uiState.value.copy(preMoveCount = preMoveQueue.size, boardSnapshot = makeSnapshot())
+                submitMove(move)
+            } else {
+                preMoveQueue.clear()
+                _uiState.value = _uiState.value.copy(preMoveCount = 0, boardSnapshot = makeSnapshot())
+            }
         }
     }
 
@@ -551,10 +587,48 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun virtualPieceAtAfterPreMoves(sq: Square): Piece? {
+        val arr = board.squares.copyOf()
+        for ((f, t) in preMoveQueue) {
+            arr[t.index] = arr[f.index]
+            arr[f.index] = null
+        }
+        return arr.getOrNull(sq.index)
+    }
+
     fun onSquareTapped(sq: Square) {
         val st = _uiState.value
-        if (st.activeGameId == null || st.isGameFinished || st.isSendingMove || st.pendingPromotion != null) return
-        if (board.turn != myColor) return
+        if (st.activeGameId == null || st.isGameFinished || st.pendingPromotion != null) return
+        if (viewingMoveIndex != -1) {
+            viewMoveAt(-1)
+            return
+        }
+
+        // Unlimited online pre-moves when waiting for opponent or sending move
+        if (board.turn != myColor || st.isSendingMove) {
+            if (selectedSquare.isValid() && selectedSquare != sq) {
+                val p = virtualPieceAtAfterPreMoves(selectedSquare)
+                if (p != null && p.color == myColor) {
+                    preMoveQueue.add(selectedSquare to sq)
+                    sound.playPremove()
+                    selectedSquare = Square.NONE
+                    legalFromSelected = emptyList()
+                    _uiState.value = st.copy(preMoveCount = preMoveQueue.size, boardSnapshot = makeSnapshot())
+                    return
+                }
+            }
+            val p = virtualPieceAtAfterPreMoves(sq)
+            if (p != null && p.color == myColor) {
+                selectedSquare = sq
+                legalFromSelected = emptyList()
+                sound.playPickup()
+            } else {
+                selectedSquare = Square.NONE
+                legalFromSelected = emptyList()
+            }
+            _uiState.value = st.copy(boardSnapshot = makeSnapshot())
+            return
+        }
 
         if (selectedSquare.isValid()) {
             val matching = legalFromSelected.filter { it.to == sq }
@@ -568,6 +642,7 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         if (p != null && p.color == myColor) {
             selectedSquare = sq
             legalFromSelected = board.legalMovesFrom(sq)
+            sound.playPickup()
         } else {
             selectedSquare = Square.NONE
             legalFromSelected = emptyList()
@@ -577,8 +652,19 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onPieceDragged(from: Square, to: Square) {
         val st = _uiState.value
-        if (st.activeGameId == null || st.isGameFinished || st.isSendingMove || st.pendingPromotion != null) return
-        if (board.turn != myColor || from == to) return
+        if (st.activeGameId == null || st.isGameFinished || st.pendingPromotion != null || viewingMoveIndex != -1) return
+        if (from == to) return
+        if (board.turn != myColor || st.isSendingMove) {
+            val p = virtualPieceAtAfterPreMoves(from)
+            if (p != null && p.color == myColor) {
+                preMoveQueue.add(from to to)
+                sound.playPremove()
+                selectedSquare = Square.NONE
+                legalFromSelected = emptyList()
+                _uiState.value = st.copy(preMoveCount = preMoveQueue.size, boardSnapshot = makeSnapshot())
+            }
+            return
+        }
         val matching = board.legalMovesFrom(from).filter { it.to == to }
         if (matching.isNotEmpty()) {
             attemptMove(from, to, matching)
@@ -716,6 +802,7 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         selectedSquare = Square.NONE
         legalFromSelected = emptyList()
         viewingMoveIndex = -1
+        preMoveQueue.clear()
         _uiState.value = _uiState.value.copy(
             activeGameId = null,
             gameStatus = "started",
@@ -728,7 +815,8 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             errorMessage = null,
             statusMessage = null,
             pendingPromotion = null,
-            isSendingMove = false
+            isSendingMove = false,
+            preMoveCount = 0
         )
     }
 
@@ -763,7 +851,8 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             hintFrom = Square.NONE, // Fair-play: never show hints online
             hintTo = Square.NONE,
             isFlipped = isFlipped,
-            variant = board.variant
+            variant = board.variant,
+            preMoves = if (viewingMoveIndex == -1) preMoveQueue.toList() else emptyList()
         )
     }
 

@@ -542,10 +542,12 @@ enum class PieceStyle(
 data class GameSettings(
     val boardTheme: BoardTheme = BoardTheme.WOOD,
     val pieceStyle: PieceStyle = PieceStyle.CLASSIC,
+    val language: com.voyagersquare.chess.i18n.AppLanguage = com.voyagersquare.chess.i18n.AppLanguage.HR,
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val showCoordinates: Boolean = true,
     val showLegalMoves: Boolean = true,
     val showEvalBar: Boolean = true,
+    val showBookMoves: Boolean = true,
     val autoFlipIn2P: Boolean = true
 )

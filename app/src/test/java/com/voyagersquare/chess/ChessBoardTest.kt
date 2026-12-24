@@ -215,4 +215,18 @@ class ChessBoardTest {
         assertEquals(GameStatus.InProgress, board.evaluateStatus())
         assertEquals(0, board.moveHistory.size)
     }
+
+    @Test
+    fun loadFenAndPgnHandleDirtyClipboardFormats() {
+        val dirtyFen = "\uFEFFFEN: \"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR\u00A0b\u00A0KQkq\u00A0e3\u00A00\u00A01\""
+        val b1 = ChessBoard(GameVariant.STANDARD)
+        assertTrue("Dirty clipboard FEN must parse", b1.loadFen(dirtyFen))
+        assertEquals(PieceColor.BLACK, b1.turn)
+
+        val dirtyPgn = "\uFEFF[Event “Lichess”]\r\n[FEN “rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1”]\r\n\r\n" +
+            "1.e4 {[%clk 0:10:00]} 1...e5 2.Nf3 Nc6 3.Bc4 Bc5 4.0–0 Nf6 5.d3 0–0 1/2-1/2"
+        val b2 = ChessBoard(GameVariant.STANDARD)
+        assertTrue("Dirty clipboard PGN must parse", b2.loadPgn(dirtyPgn))
+        assertEquals(10, b2.moveHistory.size)
+    }
 }

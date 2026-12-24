@@ -1,8 +1,17 @@
-# Šah za Android (Chess-SH1) v2.2
+# Chess-SH1 za Android (v2.3.0)
 
-Kompletna, moderna **Šah** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — potpuno na hrvatskom jeziku, s ugrađenim **Stockfish 19** (ARM64) engineom, **6 dizajna figura** i **online igranjem na Lichess.org**!
+Kompletna, moderna **Chess-SH1** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — na **8 jezika** (hrvatski, engleski, njemački, francuski, talijanski, ruski, kineski, hindi), s ugrađenim **Stockfish 19** (ARM64) engineom, **6 dizajna figura**, **knjigom otvaranja + bazom GM partija** i **online igranjem na Lichess.org**!
 
-## Što je novo u v2.2
+## Što je novo u v2.3.0
+- **Preimenovano u `Chess-SH1`** + **animacija pokretanja sa šahovskim motivom**
+- **Knjiga otvaranja (ECO) i baza velemajstorskih (GM) partija** u AI i Analiza modu — prikaz naziva otvaranja, klikabilni prijedlozi book poteza, **mala knjižica 📖** kao pop-up iznad odigranih book poteza i 12 klasičnih GM partija (Morphy, Anderssen, Fischer, Kasparov, Karpov, Anand, Carlsen, Tal, Capablanca, Alekhine)
+- **Neograničeni Pre-Move (Pred potez)** sa strelicama i brojevima redoslijeda (`1`, `2`, `3`...) u offline AI i online Lichess modu
+- **Popravak učitavanja FEN/PGN iz međuspremnika** (Android `ClipboardManager` gumbi *Zalijepi i učitaj*, otpornost na BOM/NBSP/pametne navodnike/crtice, inline greške) i **poboljšano držanje tipki `Nazad` / `Naprijed`**
+- **Prirodni drveni zvukovi** (višeslojni udarac drva, dvostruki zvuk uzimanja, rošada, klizanje po ploči, zvuk pred poteza i book poteza)
+- **8 jezika u Postavkama** uz trenutno prebacivanje bez ponovnog pokretanja
+- **32 taktičke zagonetke** (filteri u 5 razina: *Lako*, *Srednje*, *Teško*, *Vrlo teško*, *Super teško*)
+
+## Što je novo od v2.2
 - **Ispravak pokretanja nove partije:** nakon predaje ili remija nova partija se odmah pokreće u svim modovima bez ponovnog pokretanja aplikacije
 - **Ručno podešavanje vremena** dostupno je u svim offline modovima (uključujući Analizu) i u online modu (Lichess)
 - **Svijetla (bijela) tema** za bolju čitljivost
