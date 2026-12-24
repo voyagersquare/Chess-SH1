@@ -269,9 +269,22 @@ enum class TimeControl(
     RAPID_10_0("10+0", "10+0", "Rapid", 600, 0),
     RAPID_15_10("15+10", "15+10", "Rapid", 900, 10),
     CLASSICAL_30_0("30+0", "30+0", "Klasični", 1800, 0),
-    CLASSICAL_60_0("60+0", "60+0", "Klasični", 3600, 0);
+    CLASSICAL_60_0("60+0", "60+0", "Klasični", 3600, 0),
+    CUSTOM("custom", "Prilagođeno", "Ručno", 0, 0);
 
     val hasClock: Boolean get() = initialSeconds > 0
+}
+
+data class CustomTimeSetting(
+    val minutes: Int = 10,
+    val incrementSeconds: Int = 5
+) {
+    val safeMinutes: Int get() = minutes.coerceIn(0, 180)
+    val safeIncrement: Int get() = incrementSeconds.coerceIn(0, 60)
+    val hasClock: Boolean get() = safeMinutes > 0 || safeIncrement > 0
+    val initialSeconds: Int get() = safeMinutes * 60
+    fun label(): String = if (!hasClock) "Bez sata" else "$safeMinutes+$safeIncrement"
+    fun isSeekCompatible(): Boolean = (safeMinutes + (40.0 * safeIncrement / 60.0)) >= 8.0
 }
 
 enum class PlayerColorChoice(val title: String, val glyph: String) {

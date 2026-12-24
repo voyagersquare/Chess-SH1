@@ -20,9 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -53,6 +54,7 @@ import com.voyagersquare.chess.model.Piece
 import com.voyagersquare.chess.model.PieceColor
 import com.voyagersquare.chess.model.Square
 import com.voyagersquare.chess.ui.components.ChessBoardView
+import com.voyagersquare.chess.ui.components.HoldRepeatActionButton
 import com.voyagersquare.chess.ui.theme.DangerRed
 import com.voyagersquare.chess.ui.theme.GoldAccent
 import com.voyagersquare.chess.ui.theme.GoldSoft
@@ -64,6 +66,7 @@ import com.voyagersquare.chess.ui.theme.SurfaceCard
 import com.voyagersquare.chess.ui.theme.SurfaceCardAlt
 import com.voyagersquare.chess.ui.theme.WinGreen
 import com.voyagersquare.chess.viewmodel.ChessUiState
+import kotlin.math.abs
 
 @Composable
 fun GameScreen(
@@ -71,8 +74,9 @@ fun GameScreen(
     onBack: () -> Unit,
     onSquareTapped: (Square) -> Unit,
     onPieceDragged: (Square, Square) -> Unit,
+    onHistoryBack: () -> Unit,
+    onHistoryForward: () -> Unit,
     onUndo: () -> Unit,
-    onRedo: () -> Unit,
     onHint: () -> Unit,
     onFlip: () -> Unit,
     onClaimDraw: () -> Unit,
@@ -80,6 +84,7 @@ fun GameScreen(
     onResignClick: () -> Unit,
     onNewGameClick: () -> Unit,
     onViewMoveAt: (Int) -> Unit,
+    onCopyFen: () -> Unit,
     onOpenFenPgn: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -90,11 +95,13 @@ fun GameScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
         // Top Header Bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -129,7 +136,15 @@ fun GameScreen(
                         color = GoldAccent,
                         strokeWidth = 2.dp
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (state.canUndo) {
+                    IconButton(onClick = onUndo) {
+                        Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Poništi potez", tint = IvoryText)
+                    }
+                }
+                IconButton(onClick = onCopyFen) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Kopiraj FEN", tint = IvoryText)
                 }
                 IconButton(onClick = onOpenFenPgn) {
                     Icon(Icons.Outlined.Code, contentDescription = "FEN/PGN", tint = IvoryText)
@@ -143,17 +158,32 @@ fun GameScreen(
         // Scrollable Move List Strip (SAN)
         MoveHistoryStrip(
             state = state,
-            onViewMoveAt = onViewMoveAt
+            onViewMoveAt = onViewMoveAt,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(5.dp))
+
+        // Quick FEN/PGN bar in Analysis mode
+        if (state.activeMode == GameMode.ANALYSIS) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MiniChipButton("Kopiraj FEN", onCopyFen, modifier = Modifier.weight(1f))
+                MiniChipButton("Učitaj FEN / PGN", onOpenFenPgn, modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(4.dp))
+        }
 
         // Status / Claim Draw Banner
         if (state.canClaimDraw && state.claimDrawReason != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(GoldSoft)
                     .border(1.dp, GoldAccent, RoundedCornerShape(10.dp))
@@ -170,7 +200,7 @@ fun GameScreen(
                 )
                 Button(
                     onClick = onClaimDraw,
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg),
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White),
                     modifier = Modifier.height(30.dp)
                 ) {
                     Text("Zatraži remi", fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -186,41 +216,38 @@ fun GameScreen(
             captured = if (topColor == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
             advantage = if (topColor == PieceColor.WHITE) state.materialBalance else -state.materialBalance,
             timeMs = if (topColor == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs,
-            hasClock = state.activeTimeControl.hasClock,
+            hasClock = state.activeHasClock,
             variant = state.activeVariant,
-            checksGiven = if (topColor == PieceColor.WHITE) state.whiteChecksGiven else state.blackChecksGiven
+            checksGiven = if (topColor == PieceColor.WHITE) state.whiteChecksGiven else state.blackChecksGiven,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
-        // Main Board + optional Evaluation Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (state.settings.showEvalBar) {
-                EvalBar(
-                    evalCp = state.evaluationCp,
-                    isFlipped = state.boardSnapshot.isFlipped,
-                    modifier = Modifier
-                        .width(12.dp)
-                        .height(330.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            ChessBoardView(
-                snapshot = state.boardSnapshot,
-                theme = state.settings.boardTheme,
-                pieceStyle = state.settings.pieceStyle,
-                showCoordinates = state.settings.showCoordinates,
-                showLegalMoves = state.settings.showLegalMoves,
-                onSquareTapped = onSquareTapped,
-                onPieceDragged = onPieceDragged,
-                modifier = Modifier.weight(1f)
+        // FULL-WIDTH LARGER CHESS BOARD (eval bar moved horizontally below!)
+        ChessBoardView(
+            snapshot = state.boardSnapshot,
+            theme = state.settings.boardTheme,
+            pieceStyle = state.settings.pieceStyle,
+            showCoordinates = state.settings.showCoordinates,
+            showLegalMoves = state.settings.showLegalMoves,
+            onSquareTapped = onSquareTapped,
+            onPieceDragged = onPieceDragged,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // HORIZONTAL EVALUATION BAR BELOW THE BOARD
+        if (state.settings.showEvalBar) {
+            Spacer(Modifier.height(6.dp))
+            HorizontalEvalBar(
+                evalCp = state.evaluationCp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
             )
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Bottom Player Card
         PlayerInfoRow(
@@ -230,16 +257,17 @@ fun GameScreen(
             captured = if (bottomColor == PieceColor.WHITE) state.whiteCaptured else state.blackCaptured,
             advantage = if (bottomColor == PieceColor.WHITE) state.materialBalance else -state.materialBalance,
             timeMs = if (bottomColor == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs,
-            hasClock = state.activeTimeControl.hasClock,
+            hasClock = state.activeHasClock,
             variant = state.activeVariant,
-            checksGiven = if (bottomColor == PieceColor.WHITE) state.whiteChecksGiven else state.blackChecksGiven
+            checksGiven = if (bottomColor == PieceColor.WHITE) state.whiteChecksGiven else state.blackChecksGiven,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Game status line
         val statusColor = when {
-            state.status.isGameOver -> GoldAccent
+            state.status.isGameOver && state.viewingMoveIndex == -1 -> GoldAccent
             state.boardSnapshot.checkKingSquare.isValid() -> DangerRed
             state.viewingMoveIndex != -1 -> GoldAccent
             else -> MutedText
@@ -247,14 +275,17 @@ fun GameScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 4.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(SurfaceCard)
-                .padding(vertical = 7.dp, horizontal = 12.dp),
+                .border(1.dp, SurfaceBorder, RoundedCornerShape(8.dp))
+                .padding(vertical = 7.dp, horizontal = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = when {
-                    state.viewingMoveIndex != -1 -> "Pregled poteza ${state.viewingMoveIndex + 1}/${state.moveHistory.size} (dodirni ploču za povratak)"
+                    state.viewingMoveIndex == -2 -> "Početna pozicija (drži Naprijed za pregled poteza)"
+                    state.viewingMoveIndex != -1 -> "Pregled poteza ${state.viewingMoveIndex + 1}/${state.moveHistory.size}${if (state.status.isGameOver) " • ${state.status.title()}" else " (dodirni ploču za povratak)"}"
                     state.status.isGameOver -> "${state.status.title()} — ${state.status.detail()}"
                     state.isAiThinking -> "Računalo razmišlja..."
                     else -> "${state.boardSnapshot.turn.displayName()} je na potezu${if (state.boardSnapshot.checkKingSquare.isValid()) " — ŠAH!" else ""}"
@@ -269,19 +300,30 @@ fun GameScreen(
 
         Spacer(Modifier.weight(1f))
 
-        // Bottom Controls Bar
+        // Bottom Controls Bar — Nazad & Naprijed support TAP + PRESS-AND-HOLD & work even AFTER resign/draw/mate!
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(SurfaceCard)
                 .border(1.dp, SurfaceBorder, RoundedCornerShape(14.dp))
-                .padding(vertical = 6.dp, horizontal = 4.dp),
+                .padding(vertical = 6.dp, horizontal = 2.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ActionBarButton(Icons.AutoMirrored.Outlined.Undo, "Nazad", state.canUndo, onUndo)
-            ActionBarButton(Icons.AutoMirrored.Outlined.Redo, "Naprijed", state.canRedo, onRedo)
+            HoldRepeatActionButton(
+                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                label = "Nazad",
+                enabled = state.canHistoryBack,
+                onStep = onHistoryBack
+            )
+            HoldRepeatActionButton(
+                icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                label = "Naprijed",
+                enabled = state.canHistoryForward,
+                onStep = onHistoryForward
+            )
             ActionBarButton(Icons.Outlined.Lightbulb, "Savjet", !state.status.isGameOver && !state.isAiThinking, onHint)
             ActionBarButton(Icons.Outlined.SwapVert, "Okreni", true, onFlip)
             if (state.activeMode == GameMode.LOCAL_2P && !state.status.isGameOver) {
@@ -301,6 +343,21 @@ private fun playerLabel(state: ChessUiState, color: PieceColor): String = when (
 }
 
 @Composable
+private fun MiniChipButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(GoldSoft)
+            .border(1.dp, GoldAccent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
 private fun PlayerInfoRow(
     color: PieceColor,
     label: String,
@@ -310,36 +367,37 @@ private fun PlayerInfoRow(
     timeMs: Long,
     hasClock: Boolean,
     variant: GameVariant,
-    checksGiven: Int
+    checksGiven: Int,
+    modifier: Modifier = Modifier
 ) {
     val lowTime = hasClock && timeMs < 20_000L
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (isTurn) SurfaceCardAlt else SurfaceCard)
+            .background(if (isTurn) GoldSoft else SurfaceCard)
             .border(
-                width = if (isTurn) 1.4.dp else 1.dp,
+                width = if (isTurn) 1.5.dp else 1.dp,
                 color = if (isTurn) GoldAccent else SurfaceBorder,
                 shape = RoundedCornerShape(12.dp)
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (color == PieceColor.WHITE) Color(0xFFF0D9B5) else Color(0xFF28231E))
-                    .border(1.dp, SurfaceBorder, RoundedCornerShape(8.dp)),
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (color == PieceColor.WHITE) Color(0xFFFFF8EC) else Color(0xFF28231E))
+                    .border(1.dp, SurfaceBorder, RoundedCornerShape(7.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     if (color == PieceColor.WHITE) "♔" else "♚",
-                    color = if (color == PieceColor.WHITE) Color(0xFF231C16) else Color(0xFFF0D9B5),
-                    fontSize = 18.sp
+                    color = if (color == PieceColor.WHITE) Color(0xFF231C16) else Color(0xFFFFF8EC),
+                    fontSize = 16.sp
                 )
             }
             Spacer(Modifier.width(9.dp))
@@ -377,14 +435,14 @@ private fun PlayerInfoRow(
                         when {
                             lowTime && isTurn -> DangerRed
                             isTurn -> GoldAccent
-                            else -> ObsidianBg
+                            else -> SurfaceCardAlt
                         }
                     )
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
                     text = formatClock(timeMs),
-                    color = if (isTurn) ObsidianBg else IvoryText,
+                    color = if (isTurn) Color.White else IvoryText,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp
@@ -395,32 +453,68 @@ private fun PlayerInfoRow(
 }
 
 @Composable
-private fun EvalBar(evalCp: Int, isFlipped: Boolean, modifier: Modifier = Modifier) {
-    // Clamp centipawns to -1000..+1000 for visual mapping
+private fun HorizontalEvalBar(evalCp: Int, modifier: Modifier = Modifier) {
     val clamped = evalCp.coerceIn(-1000, 1000)
     val whiteFraction = ((clamped + 1000f) / 2000f).coerceIn(0.05f, 0.95f)
-    val topFraction = if (isFlipped) whiteFraction else 1f - whiteFraction
-    val topColor = if (isFlipped) Color(0xFFEDE3D4) else Color(0xFF2B2622)
-    val bottomColor = if (isFlipped) Color(0xFF2B2622) else Color(0xFFEDE3D4)
+    val evalLabel = when {
+        abs(evalCp) >= 40_000 -> {
+            val moves = (50_000 - abs(evalCp)).coerceAtLeast(1)
+            if (evalCp > 0) "+M$moves" else "-M$moves"
+        }
+        else -> {
+            val pawns = evalCp / 100f
+            if (pawns > 0.05f) String.format("+%.1f", pawns)
+            else if (pawns < -0.05f) String.format("%.1f", pawns)
+            else "0.0"
+        }
+    }
 
-    Column(
+    Box(
         modifier = modifier
+            .height(20.dp)
             .clip(RoundedCornerShape(6.dp))
             .border(1.dp, SurfaceBorder, RoundedCornerShape(6.dp))
     ) {
-        Box(modifier = Modifier.fillMaxWidth().weight(topFraction).background(topColor))
-        Box(modifier = Modifier.fillMaxWidth().weight(1f - topFraction).background(bottomColor))
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .weight(whiteFraction)
+                    .background(Color(0xFFFAF8F3))
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .weight(1f - whiteFraction)
+                    .background(Color(0xFF2B2622))
+            )
+        }
+        Text(
+            text = "Procjena: $evalLabel",
+            color = if (whiteFraction >= 0.5f) Color(0xFF1C1917) else Color(0xFFFFFFFF),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(if (whiteFraction >= 0.5f) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 8.dp)
+        )
     }
 }
 
 @Composable
-private fun MoveHistoryStrip(state: ChessUiState, onViewMoveAt: (Int) -> Unit) {
+private fun MoveHistoryStrip(
+    state: ChessUiState,
+    onViewMoveAt: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val scrollState = rememberScrollState()
-    LaunchedEffect(state.moveHistory.size) {
-        scrollState.animateScrollTo(scrollState.maxValue)
+    LaunchedEffect(state.moveHistory.size, state.viewingMoveIndex) {
+        if (state.viewingMoveIndex == -1) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
     }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(34.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -448,7 +542,7 @@ private fun MoveHistoryStrip(state: ChessUiState, onViewMoveAt: (Int) -> Unit) {
                     (state.viewingMoveIndex == -1 && idx == state.moveHistory.lastIndex)
                 Text(
                     text = rec.san,
-                    color = if (active) ObsidianBg else IvoryText,
+                    color = if (active) Color.White else IvoryText,
                     fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     modifier = Modifier

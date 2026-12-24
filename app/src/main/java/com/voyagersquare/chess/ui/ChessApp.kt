@@ -49,6 +49,7 @@ fun ChessApp(
 
     var showSettings by remember { mutableStateOf(false) }
     var showFenPgn by remember { mutableStateOf(false) }
+    var showCustomTime by remember { mutableStateOf(false) }
     var showResignConfirm by remember { mutableStateOf(false) }
     var showDrawConfirm by remember { mutableStateOf(false) }
     var showNewGameConfirm by remember { mutableStateOf(false) }
@@ -82,6 +83,7 @@ fun ChessApp(
                     onSelectMode = vm::selectMode,
                     onSelectDifficulty = vm::selectDifficulty,
                     onSelectTimeControl = vm::selectTimeControl,
+                    onOpenCustomTime = { showCustomTime = true },
                     onSelectColor = vm::selectColorChoice,
                     onStartGame = { vm.startNewGame() },
                     onResumeGame = vm::resumeSavedGame,
@@ -102,8 +104,9 @@ fun ChessApp(
                     onBack = { vm.navigate(AppScreen.HOME) },
                     onSquareTapped = vm::onSquareTapped,
                     onPieceDragged = vm::onPieceDragged,
+                    onHistoryBack = vm::historyStepBack,
+                    onHistoryForward = vm::historyStepForward,
                     onUndo = vm::undoMove,
-                    onRedo = vm::redoMove,
                     onHint = vm::requestHint,
                     onFlip = vm::flipBoard,
                     onClaimDraw = vm::claimDraw,
@@ -118,11 +121,16 @@ fun ChessApp(
                                 mode = state.activeMode,
                                 difficulty = state.activeDifficulty,
                                 timeControl = state.activeTimeControl,
+                                customTime = state.activeCustomTime,
                                 colorChoice = state.selectedColorChoice
                             )
                         }
                     },
                     onViewMoveAt = vm::viewMoveAt,
+                    onCopyFen = {
+                        clipboard.setText(AnnotatedString(state.fenString))
+                        vm.showToast("FEN kopiran u međuspremnik.")
+                    },
                     onOpenFenPgn = { showFenPgn = true },
                     onOpenSettings = { showSettings = true }
                 )
@@ -171,6 +179,7 @@ fun ChessApp(
                     mode = state.activeMode,
                     difficulty = state.activeDifficulty,
                     timeControl = state.activeTimeControl,
+                    customTime = state.activeCustomTime,
                     colorChoice = state.selectedColorChoice
                 )
             },
@@ -194,11 +203,23 @@ fun ChessApp(
         )
     }
 
+    if (showCustomTime) {
+        com.voyagersquare.chess.ui.components.CustomTimeDialog(
+            initialMinutes = state.customTime.safeMinutes,
+            initialIncrement = state.customTime.safeIncrement,
+            minMinutes = 0,
+            noteText = "Postavi 0 minuta i 0 sekundi za igru bez sata (neograničeno).",
+            onConfirm = { m, s -> vm.setCustomTime(m, s) },
+            onDismiss = { showCustomTime = false }
+        )
+    }
+
     if (showFenPgn) {
         FenPgnDialog(
             currentFen = state.fenString,
             currentPgn = state.pgnString,
             onLoadFen = vm::loadFenPosition,
+            onLoadPgn = vm::loadPgnGame,
             onToast = vm::showToast,
             onDismiss = { showFenPgn = false }
         )

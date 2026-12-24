@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Handshake
@@ -62,8 +63,11 @@ import com.voyagersquare.chess.model.PieceColor
 import com.voyagersquare.chess.online.LichessClient
 import com.voyagersquare.chess.ui.components.ChessBoardView
 import com.voyagersquare.chess.ui.components.ConfirmActionDialog
+import com.voyagersquare.chess.ui.components.CustomTimeDialog
+import com.voyagersquare.chess.ui.components.HoldRepeatActionButton
 import com.voyagersquare.chess.ui.components.PromotionDialog
 import com.voyagersquare.chess.ui.theme.DangerRed
+import com.voyagersquare.chess.ui.theme.ErrorBgLight
 import com.voyagersquare.chess.ui.theme.GoldAccent
 import com.voyagersquare.chess.ui.theme.GoldSoft
 import com.voyagersquare.chess.ui.theme.IvoryText
@@ -87,12 +91,13 @@ fun OnlineScreen(
 ) {
     val context = LocalContext.current
     var showResignDialog by remember { mutableStateOf(false) }
+    var showCustomTime by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         // Header
         Row(
@@ -147,7 +152,7 @@ fun OnlineScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF331B1B))
+                    .background(ErrorBgLight)
                     .border(1.dp, DangerRed, RoundedCornerShape(10.dp))
                     .padding(10.dp)
             ) {
@@ -188,7 +193,7 @@ fun OnlineScreen(
                     }
                     Button(
                         onClick = vm::acceptIncomingChallenge,
-                        colors = ButtonDefaults.buttonColors(containerColor = WinGreen, contentColor = ObsidianBg)
+                        colors = ButtonDefaults.buttonColors(containerColor = WinGreen, contentColor = Color.White)
                     ) {
                         Text("Prihvati", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
@@ -213,7 +218,11 @@ fun OnlineScreen(
                 vm = vm,
                 onResignClick = { showResignDialog = true }
             )
-            else -> OnlineLobbyView(state = state, vm = vm)
+            else -> OnlineLobbyView(
+                state = state,
+                vm = vm,
+                onOpenCustomTime = { showCustomTime = true }
+            )
         }
     }
 
@@ -223,6 +232,17 @@ fun OnlineScreen(
             pieceStyle = settings.pieceStyle,
             onSelect = vm::completePromotion,
             onDismiss = vm::cancelPromotion
+        )
+    }
+
+    if (showCustomTime) {
+        CustomTimeDialog(
+            initialMinutes = state.customTime.safeMinutes.coerceAtLeast(1),
+            initialIncrement = state.customTime.safeIncrement,
+            minMinutes = 1,
+            noteText = "Lichess brza igra (seek) putem Board API-ja zahtijeva ukupno ≥ 8 min (npr. 8+0, 10+0, 15+10). Izazov prijatelja i Lichess AI prihvaćaju bilo koje ručno vrijeme (1–180 min).",
+            onConfirm = { m, s -> vm.setCustomTime(m, s) },
+            onDismiss = { showCustomTime = false }
         )
     }
 
@@ -302,11 +322,11 @@ private fun OnlineConnectView(
             Button(
                 onClick = onConnect,
                 enabled = !state.isConnecting,
-                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg),
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 if (state.isConnecting) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ObsidianBg, strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
                     Text("2. Poveži se s Lichessom", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
@@ -334,7 +354,11 @@ private fun OnlineConnectView(
 }
 
 @Composable
-private fun OnlineLobbyView(state: OnlineUiState, vm: OnlineViewModel) {
+private fun OnlineLobbyView(
+    state: OnlineUiState,
+    vm: OnlineViewModel,
+    onOpenCustomTime: () -> Unit
+) {
     val acc = state.account
     Column(
         modifier = Modifier
@@ -394,7 +418,7 @@ private fun OnlineLobbyView(state: OnlineUiState, vm: OnlineViewModel) {
             }
 
             Spacer(Modifier.height(12.dp))
-            Text("Tempo (Board API seek: 10+0 i sporije)", color = MutedText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Tempo (seek: 8+0 i sporije • prijatelj/AI: ručno 1–180 min)", color = MutedText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -402,17 +426,35 @@ private fun OnlineLobbyView(state: OnlineUiState, vm: OnlineViewModel) {
             ) {
                 OnlineTimeOption.entries.forEach { t ->
                     val sel = state.selectedTime == t
+                    val isCustom = t == OnlineTimeOption.CUSTOM
+                    val chipText = if (isCustom) {
+                        val m = state.customTime.safeMinutes.coerceAtLeast(1)
+                        val s = state.customTime.safeIncrement
+                        "Ručno: $m+$s"
+                    } else {
+                        t.label
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (sel) GoldSoft else SurfaceCardAlt)
                             .border(if (sel) 1.5.dp else 1.dp, if (sel) GoldAccent else SurfaceBorder, RoundedCornerShape(10.dp))
-                            .clickable { vm.selectTimeOption(t) }
+                            .clickable {
+                                if (isCustom) onOpenCustomTime() else vm.selectTimeOption(t)
+                            }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Text(t.label, color = if (sel) GoldAccent else IvoryText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(chipText, color = if (sel) GoldAccent else IvoryText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+            if (state.selectedTime == OnlineTimeOption.CUSTOM && !state.effectiveSeekSupported) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Napomena: vrijeme ${state.effectiveTimeLabel} radi za izazov prijatelja i Lichess AI (brza igra / seek zahtijeva ≥ 8 min).",
+                    color = MutedText,
+                    fontSize = 11.sp
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -425,7 +467,7 @@ private fun OnlineLobbyView(state: OnlineUiState, vm: OnlineViewModel) {
                 Switch(
                     checked = state.selectedRated,
                     onCheckedChange = vm::toggleRated,
-                    colors = SwitchDefaults.colors(checkedThumbColor = ObsidianBg, checkedTrackColor = GoldAccent)
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = GoldAccent)
                 )
             }
         }
@@ -434,18 +476,18 @@ private fun OnlineLobbyView(state: OnlineUiState, vm: OnlineViewModel) {
         if (state.isSeeking) {
             Button(
                 onClick = vm::cancelSeek,
-                colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = IvoryText),
+                colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = IvoryText, strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
                 Text("Otkaži traženje protivnika", fontWeight = FontWeight.Bold)
             }
         } else {
             Button(
                 onClick = vm::startSeek,
-                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg),
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -519,7 +561,7 @@ private fun OnlineGameView(
                     }
                     Button(
                         onClick = vm::offerOrAcceptDraw,
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
                     ) {
                         Text("Prihvati", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
@@ -538,7 +580,7 @@ private fun OnlineGameView(
             timeMs = if (topColor == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs
         )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         ChessBoardView(
             snapshot = state.boardSnapshot,
@@ -551,7 +593,7 @@ private fun OnlineGameView(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Bottom player
         OnlinePlayerBar(
@@ -564,11 +606,16 @@ private fun OnlineGameView(
             timeMs = if (bottomColor == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs
         )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
-        // Move strip
+        // Move strip (clickable to jump to any move)
         val scrollState = rememberScrollState()
-        LaunchedEffect(state.moveHistory.size) { scrollState.animateScrollTo(scrollState.maxValue) }
+        val activeMoveIdx = if (state.viewingMoveIndex == -1) state.moveHistory.lastIndex else state.viewingMoveIndex
+        LaunchedEffect(state.moveHistory.size, state.viewingMoveIndex) {
+            if (state.viewingMoveIndex == -1) {
+                scrollState.animateScrollTo(scrollState.maxValue)
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -588,21 +635,43 @@ private fun OnlineGameView(
                     if (rec.color == PieceColor.WHITE) {
                         Text("${rec.moveNumber}.", color = MutedText, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
                     }
+                    val isActive = idx == activeMoveIdx
                     Text(
                         rec.san,
-                        color = if (idx == state.moveHistory.lastIndex) ObsidianBg else IvoryText,
+                        color = if (isActive) Color.White else IvoryText,
                         fontSize = 12.sp,
-                        fontWeight = if (idx == state.moveHistory.lastIndex) FontWeight.Bold else FontWeight.Normal,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
-                            .background(if (idx == state.moveHistory.lastIndex) GoldAccent else Color.Transparent)
+                            .background(if (isActive) GoldAccent else Color.Transparent)
+                            .clickable { vm.viewMoveAt(idx) }
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+
+        if (state.viewingMoveIndex != -1) {
+            val reviewLabel = if (state.viewingMoveIndex == -2) {
+                "Pregled: početna pozicija (drži Naprijed za povratak)"
+            } else {
+                "Pregled poteza ${state.viewingMoveIndex + 1}/${state.moveHistory.size} (drži Naprijed do kraja)"
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(GoldSoft)
+                    .border(1.dp, GoldAccent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(reviewLabel, color = GoldAccent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
 
         if (state.isGameFinished) {
             Column(
@@ -611,14 +680,14 @@ private fun OnlineGameView(
                     .clip(RoundedCornerShape(12.dp))
                     .background(GoldSoft)
                     .border(1.dp, GoldAccent, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
+                    .padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(state.resultBanner(), color = GoldAccent, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                Spacer(Modifier.height(8.dp))
+                Text(state.resultBanner(), color = GoldAccent, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Spacer(Modifier.height(6.dp))
                 Button(
                     onClick = vm::leaveOnlineGame,
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
                 ) {
                     Text("Povratak u online predvorje", fontWeight = FontWeight.Bold)
                 }
@@ -630,7 +699,7 @@ private fun OnlineGameView(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(SurfaceCard)
-                    .padding(vertical = 7.dp),
+                    .padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -650,29 +719,60 @@ private fun OnlineGameView(
                 .clip(RoundedCornerShape(14.dp))
                 .background(SurfaceCard)
                 .border(1.dp, SurfaceBorder, RoundedCornerShape(14.dp))
-                .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
+                .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            HoldRepeatActionButton(
+                icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                label = "Nazad",
+                enabled = state.canHistoryBack,
+                onStep = vm::historyStepBack
+            )
+            HoldRepeatActionButton(
+                icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                label = "Naprijed",
+                enabled = state.canHistoryForward,
+                onStep = vm::historyStepForward
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable(onClick = vm::flipBoard).padding(horizontal = 12.dp)
+                modifier = Modifier.clickable(onClick = vm::flipBoard).padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Icon(Icons.Outlined.SwapVert, contentDescription = "Okreni", tint = IvoryText)
+                Icon(Icons.Outlined.SwapVert, contentDescription = "Okreni", tint = IvoryText, modifier = Modifier.size(22.dp))
                 Text("Okreni", color = MutedText, fontSize = 10.sp)
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable(enabled = !state.isGameFinished, onClick = vm::offerOrAcceptDraw).padding(horizontal = 12.dp)
+                modifier = Modifier.clickable(enabled = !state.isGameFinished, onClick = vm::offerOrAcceptDraw).padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Icon(Icons.Outlined.Handshake, contentDescription = "Remi", tint = if (state.iOfferedDraw) GoldAccent else IvoryText)
-                Text(if (state.iOfferedDraw) "Ponuđeno" else "Remi", color = MutedText, fontSize = 10.sp)
+                Icon(
+                    Icons.Outlined.Handshake,
+                    contentDescription = "Remi",
+                    tint = if (state.isGameFinished) MutedText.copy(alpha = 0.35f) else if (state.iOfferedDraw) GoldAccent else IvoryText,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    if (state.iOfferedDraw) "Ponuđeno" else "Remi",
+                    color = if (state.isGameFinished) MutedText.copy(alpha = 0.35f) else MutedText,
+                    fontSize = 10.sp
+                )
             }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable(enabled = !state.isGameFinished, onClick = onResignClick).padding(horizontal = 12.dp)
+                modifier = Modifier.clickable(enabled = !state.isGameFinished, onClick = onResignClick).padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Icon(Icons.Outlined.Flag, contentDescription = "Predaja", tint = DangerRed)
-                Text(if (state.moveHistory.size < 2) "Prekini" else "Predaj", color = MutedText, fontSize = 10.sp)
+                Icon(
+                    Icons.Outlined.Flag,
+                    contentDescription = "Predaja",
+                    tint = if (state.isGameFinished) MutedText.copy(alpha = 0.35f) else DangerRed,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    if (state.moveHistory.size < 2) "Prekini" else "Predaj",
+                    color = if (state.isGameFinished) MutedText.copy(alpha = 0.35f) else MutedText,
+                    fontSize = 10.sp
+                )
             }
         }
     }
@@ -721,12 +821,13 @@ private fun OnlinePlayerBar(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (lowTime && isTurn) DangerRed else if (isTurn) GoldAccent else ObsidianBg)
+                .background(if (lowTime && isTurn) DangerRed else if (isTurn) GoldAccent else SurfaceCardAlt)
+                .border(1.dp, if (isTurn) Color.Transparent else SurfaceBorder, RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             val totalSec = (timeMs / 1000L).coerceAtLeast(0L)
             val txt = String.format("%02d:%02d", totalSec / 60L, totalSec % 60L)
-            Text(txt, color = if (isTurn) ObsidianBg else IvoryText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            Text(txt, color = if (isTurn) Color.White else IvoryText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
         }
     }
 }

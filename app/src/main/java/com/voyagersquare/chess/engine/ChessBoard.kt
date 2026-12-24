@@ -1103,6 +1103,103 @@ class ChessBoard(val variant: GameVariant = GameVariant.STANDARD) {
         return sb.toString().trim()
     }
 
+    /**
+     * Applies a single move written in SAN (e.g. "Nf3", "exd5", "O-O", "0-0-0", "e8=Q+").
+     */
+    fun applySanMove(rawSan: String): MoveRecord? {
+        val cleaned = rawSan.trim()
+            .replace("0-0-0", "O-O-O")
+            .replace("0-0", "O-O")
+            .trimEnd('+', '#', '!', '?')
+        if (cleaned.isEmpty()) return null
+
+        val legalMoves = generateLegalMoves(turn)
+        for (candidate in legalMoves) {
+            val captured = if (candidate.isEnPassant) {
+                pieceAt(Square.of(candidate.to.file, candidate.from.rank))
+            } else if (candidate.isCastle) {
+                null
+            } else {
+                pieceAt(candidate.to)
+            }
+            val sanBase = buildSanBase(candidate, legalMoves, captured != null)
+            if (sanBase == cleaned) {
+                return applyMove(candidate)
+            }
+        }
+        // Fallback: allow UCI move tokens (e.g. "e2e4", "e7e8q")
+        if (cleaned.length in 4..5 && cleaned[0] in 'a'..'h' && cleaned[1] in '1'..'8') {
+            return applyUciMove(cleaned.lowercase())
+        }
+        return null
+    }
+
+    /**
+     * Parses and loads a full PGN string (including optional [FEN "..."] header, comments {},
+     * semicolon line comments, nested variations (), move numbers, NAGs, and game result).
+     * Returns true if parsing succeeded with at least one move or a valid [FEN] header.
+     */
+    fun loadPgn(pgn: String): Boolean {
+        val text = pgn.trim()
+        if (text.isEmpty()) return false
+
+        // Extract optional [FEN "..."] tag
+        val fenMatch = Regex("\\[FEN\\s+\"([^\"]+)\"\\]").find(text)
+        val hasCustomFen = fenMatch != null
+        val startFen = fenMatch?.groupValues?.get(1) ?: STANDARD_START_FEN
+
+        // Strip tag headers
+        var movetext = text.replace(Regex("\\[[^\\]]*\\]"), " ")
+        // Strip semicolon line comments
+        movetext = movetext.replace(Regex(";[^\\n]*"), " ")
+        // Strip brace comments {...}
+        movetext = movetext.replace(Regex("\\{[^}]*\\}"), " ")
+        // Strip nested parenthesized variations (...)
+        var depth = 0
+        val mainLine = StringBuilder(movetext.length)
+        for (ch in movetext) {
+            when (ch) {
+                '(' -> depth++
+                ')' -> if (depth > 0) depth--
+                else -> if (depth == 0) mainLine.append(ch)
+            }
+        }
+
+        val tokens = mainLine.toString()
+            .split(Regex("\\s+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filterNot { tok ->
+                tok.startsWith("$") ||
+                    tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || tok == "*" ||
+                    tok.matches(Regex("^\\d+\\.*$"))
+            }
+            .map { tok ->
+                // Strip attached move number prefix like "1.e4" or "12...Nf6"
+                tok.replace(Regex("^\\d+\\.+"), "")
+            }
+            .filter { it.isNotEmpty() }
+
+        val temp = ChessBoard(variant)
+        if (!temp.loadFen(startFen)) return false
+
+        if (tokens.isEmpty() && !hasCustomFen) return false
+
+        for (tok in tokens) {
+            if (tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || tok == "*") break
+            val rec = temp.applySanMove(tok) ?: return false
+            @Suppress("UNUSED_VARIABLE")
+            val applied = rec
+        }
+
+        // Copy parsed state onto this board
+        loadFen(startFen)
+        for (rec in temp.moveHistory) {
+            applyMove(rec.move)
+        }
+        return true
+    }
+
     fun perft(depth: Int): Long {
         if (depth == 0) return 1L
         val moves = generateLegalMoves(turn)

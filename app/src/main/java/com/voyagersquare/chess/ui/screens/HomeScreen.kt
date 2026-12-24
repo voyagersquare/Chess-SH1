@@ -68,6 +68,7 @@ fun HomeScreen(
     onSelectMode: (GameMode) -> Unit,
     onSelectDifficulty: (Difficulty) -> Unit,
     onSelectTimeControl: (TimeControl) -> Unit,
+    onOpenCustomTime: () -> Unit,
     onSelectColor: (PlayerColorChoice) -> Unit,
     onStartGame: () -> Unit,
     onResumeGame: () -> Unit,
@@ -94,10 +95,10 @@ fun HomeScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .background(
                             Brush.linearGradient(
-                                listOf(Color(0xFF3A2F23), Color(0xFF231D16))
+                                listOf(Color(0xFFFAF0DA), Color(0xFFEDE2CC))
                             )
                         )
-                        .border(1.dp, GoldAccent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .border(1.dp, GoldAccent.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
                         .padding(5.dp)
                 ) {
                     ChessPieceIcon(Piece(PieceType.KNIGHT, PieceColor.WHITE), style = state.settings.pieceStyle)
@@ -319,43 +320,50 @@ fun HomeScreen(
             }
         }
 
-        // Time control selector
-        if (state.selectedMode != GameMode.ANALYSIS) {
-            Spacer(Modifier.height(16.dp))
-            SectionTitle("Vremenska kontrola (šahovski sat)")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TimeControl.entries.forEach { tc ->
-                    val selected = state.selectedTimeControl == tc
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) GoldSoft else SurfaceCard)
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) GoldAccent else SurfaceBorder,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onSelectTimeControl(tc) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            tc.label,
-                            color = if (selected) GoldAccent else IvoryText,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+        // Time control selector (available in ALL modes, including Analysis)
+        Spacer(Modifier.height(16.dp))
+        SectionTitle("Vremenska kontrola (šahovski sat)")
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TimeControl.entries.forEach { tc ->
+                val selected = state.selectedTimeControl == tc
+                val isCustom = tc == TimeControl.CUSTOM
+                val titleText = if (isCustom) state.customTime.label() else tc.label
+                val subText = if (isCustom) "Ručno" else tc.category
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) GoldSoft else SurfaceCard)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) GoldAccent else SurfaceBorder,
+                            shape = RoundedCornerShape(10.dp)
                         )
-                        Text(
-                            tc.category,
-                            color = MutedText,
-                            fontSize = 10.sp
-                        )
-                    }
+                        .clickable {
+                            if (isCustom) {
+                                onOpenCustomTime()
+                            } else {
+                                onSelectTimeControl(tc)
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        titleText,
+                        color = if (selected) GoldAccent else IvoryText,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        subText,
+                        color = MutedText,
+                        fontSize = 10.sp
+                    )
                 }
             }
         }
@@ -367,7 +375,7 @@ fun HomeScreen(
             onClick = onStartGame,
             colors = ButtonDefaults.buttonColors(
                 containerColor = GoldAccent,
-                contentColor = ObsidianBg
+                contentColor = Color.White
             ),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier

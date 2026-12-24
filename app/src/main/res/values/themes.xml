@@ -1,7 +1,9 @@
 <resources>
-    <style name="Theme.ChessSH1" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#141210</item>
-        <item name="android:statusBarColor">#141210</item>
-        <item name="android:navigationBarColor">#141210</item>
+    <style name="Theme.ChessSH1" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

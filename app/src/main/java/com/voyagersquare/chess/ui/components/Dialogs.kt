@@ -266,7 +266,7 @@ fun SettingsDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) Color(0xFF332A1F) else SurfaceCardAlt)
+                                        .background(if (selected) Color(0xFFFAF0DA) else SurfaceCardAlt)
                                         .border(
                                             width = if (selected) 2.dp else 1.dp,
                                             color = if (selected) GoldAccent else SurfaceBorder,
@@ -339,7 +339,7 @@ fun SettingsDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg)
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
             ) {
                 Text("Zatvori", fontWeight = FontWeight.Bold)
             }
@@ -362,7 +362,7 @@ private fun SettingToggleRow(label: String, checked: Boolean, onCheckedChange: (
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = ObsidianBg,
+                checkedThumbColor = Color.White,
                 checkedTrackColor = GoldAccent
             )
         )
@@ -374,11 +374,13 @@ fun FenPgnDialog(
     currentFen: String,
     currentPgn: String,
     onLoadFen: (String) -> Unit,
+    onLoadPgn: (String) -> Unit,
     onToast: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     var fenInput by remember { mutableStateOf(currentFen) }
+    var pgnInput by remember { mutableStateOf(currentPgn) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -388,7 +390,7 @@ fun FenPgnDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text("Trenutna pozicija (FEN)", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Pozicija (FEN)", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = fenInput,
@@ -413,7 +415,7 @@ fun FenPgnDialog(
                             onLoadFen(fenInput.trim())
                             onDismiss()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = ObsidianBg),
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Učitaj FEN", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -424,30 +426,157 @@ fun FenPgnDialog(
                 Spacer(Modifier.height(10.dp))
                 Text("Zapis partije (PGN)", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(SurfaceCardAlt)
-                        .padding(10.dp)
-                ) {
-                    Text(currentPgn.ifBlank { "Još nema poteza." }, color = IvoryText, fontSize = 12.sp)
-                }
+                OutlinedTextField(
+                    value = pgnInput,
+                    onValueChange = { pgnInput = it },
+                    placeholder = { Text("Zalijepi PGN zapis ovdje...", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = false,
+                    maxLines = 5
+                )
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(currentPgn))
-                        onToast("PGN kopiran u međuspremnik.")
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Kopiraj PGN", color = GoldAccent)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(currentPgn))
+                            onToast("PGN kopiran u međuspremnik.")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Kopiraj PGN", fontSize = 12.sp, color = GoldAccent)
+                    }
+                    Button(
+                        onClick = {
+                            onLoadPgn(pgnInput.trim())
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Učitaj PGN", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Zatvori", color = IvoryText)
+            }
+        }
+    )
+}
+
+@Composable
+fun CustomTimeDialog(
+    initialMinutes: Int,
+    initialIncrement: Int,
+    minMinutes: Int = 0,
+    noteText: String? = null,
+    onConfirm: (Int, Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var minutes by remember { mutableStateOf(initialMinutes.coerceIn(minMinutes, 180)) }
+    var increment by remember { mutableStateOf(initialIncrement.coerceIn(0, 60)) }
+    var minText by remember { mutableStateOf(minutes.toString()) }
+    var incText by remember { mutableStateOf(increment.toString()) }
+
+    val previewLabel = if (minutes == 0 && increment == 0) "Bez sata (neograničeno)" else "$minutes min + $increment s"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceCard,
+        title = {
+            Text("Ručno podešavanje vremena", color = IvoryText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        },
+        text = {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFFAF0DA))
+                        .border(1.dp, GoldAccent, RoundedCornerShape(10.dp))
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(previewLabel, color = GoldAccent, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Minute po igraču ($minMinutes–180)", color = IvoryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = {
+                        val v = (minutes - 1).coerceAtLeast(minMinutes)
+                        minutes = v; minText = v.toString()
+                    }) { Text("−", color = IvoryText, fontWeight = FontWeight.Bold) }
+                    OutlinedTextField(
+                        value = minText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(3)
+                            minText = digits
+                            digits.toIntOrNull()?.let { minutes = it.coerceIn(minMinutes, 180) }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = {
+                        val v = (minutes + 1).coerceAtMost(180)
+                        minutes = v; minText = v.toString()
+                    }) { Text("+", color = IvoryText, fontWeight = FontWeight.Bold) }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Dodatak po potezu u sekundama (0–60)", color = IvoryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = {
+                        val v = (increment - 1).coerceAtLeast(0)
+                        increment = v; incText = v.toString()
+                    }) { Text("−", color = IvoryText, fontWeight = FontWeight.Bold) }
+                    OutlinedTextField(
+                        value = incText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(2)
+                            incText = digits
+                            digits.toIntOrNull()?.let { increment = it.coerceIn(0, 60) }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = {
+                        val v = (increment + 1).coerceAtMost(60)
+                        increment = v; incText = v.toString()
+                    }) { Text("+", color = IvoryText, fontWeight = FontWeight.Bold) }
+                }
+                if (!noteText.isNullOrBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(noteText, color = MutedText, fontSize = 11.5.sp, lineHeight = 16.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val m = (minText.toIntOrNull() ?: minutes).coerceIn(minMinutes, 180)
+                    val s = (incText.toIntOrNull() ?: increment).coerceIn(0, 60)
+                    onConfirm(m, s)
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = Color.White)
+            ) {
+                Text("Primijeni", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Odustani", color = MutedText)
             }
         }
     )
@@ -473,7 +602,7 @@ fun ConfirmActionDialog(
                     onConfirm()
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = confirmColor, contentColor = ObsidianBg)
+                colors = ButtonDefaults.buttonColors(containerColor = confirmColor, contentColor = Color.White)
             ) {
                 Text(confirmText, fontWeight = FontWeight.Bold)
             }

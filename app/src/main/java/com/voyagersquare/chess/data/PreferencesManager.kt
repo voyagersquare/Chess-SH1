@@ -148,6 +148,26 @@ class PreferencesManager(context: Context) {
             .apply()
     }
 
+    fun saveCustomTime(minutes: Int, incrementSec: Int) {
+        prefs.edit()
+            .putInt("custom_time_min", minutes.coerceIn(0, 180))
+            .putInt("custom_time_inc", incrementSec.coerceIn(0, 60))
+            .apply()
+    }
+
+    fun loadCustomTime(): Pair<Int, Int> =
+        prefs.getInt("custom_time_min", 7) to prefs.getInt("custom_time_inc", 3)
+
+    fun saveOnlineCustomTime(minutes: Int, incrementSec: Int) {
+        prefs.edit()
+            .putInt("online_custom_min", minutes.coerceIn(1, 180))
+            .putInt("online_custom_inc", incrementSec.coerceIn(0, 60))
+            .apply()
+    }
+
+    fun loadOnlineCustomTime(): Pair<Int, Int> =
+        prefs.getInt("online_custom_min", 12) to prefs.getInt("online_custom_inc", 5)
+
     fun resetStats() {
         saveStats(GameStats())
         saveSolvedPuzzleIds(emptySet())

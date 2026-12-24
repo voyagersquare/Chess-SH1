@@ -164,4 +164,55 @@ class ChessBoardTest {
         assertTrue(board.loadFen(fen))
         assertEquals(fen, board.toFen())
     }
+
+    @Test
+    fun applySanMoveHandlesCastlingChecksAndDisambiguation() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        val seq = listOf("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O", "Nf6", "d3", "0-0")
+        for (san in seq) {
+            assertNotNull("Failed to apply SAN move: $san", board.applySanMove(san))
+        }
+        assertEquals(10, board.moveHistory.size)
+        assertEquals("g1", board.kingSquare(PieceColor.WHITE).toAlgebraic())
+        assertEquals("g8", board.kingSquare(PieceColor.BLACK).toAlgebraic())
+    }
+
+    @Test
+    fun loadPgnParsesHeadersCommentsVariationsAndResult() {
+        val pgn = """
+            [Event "Test Game"]
+            [Site "Honor X8"]
+            [Result "1-0"]
+
+            1. e4 {Najčešći početni potez} e5 (1... c5 2. Nf3) 2. Qh5 Nc6 3. Bc4 Nf6?? 4. Qxf7# 1-0
+        """.trimIndent()
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadPgn(pgn))
+        assertEquals(7, board.moveHistory.size)
+        assertEquals(GameStatus.Checkmate(PieceColor.WHITE), board.evaluateStatus())
+    }
+
+    @Test
+    fun loadPgnSupportsCustomFenHeader() {
+        val pgn = """
+            [FEN "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1"]
+
+            1. Re8# 1-0
+        """.trimIndent()
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadPgn(pgn))
+        assertEquals(1, board.moveHistory.size)
+        assertEquals(GameStatus.Checkmate(PieceColor.WHITE), board.evaluateStatus())
+    }
+
+    @Test
+    fun resetAfterTerminalPositionReturnsInProgress() {
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue(board.loadFen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"))
+        assertEquals(GameStatus.Stalemate, board.evaluateStatus())
+
+        assertTrue(board.loadFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"))
+        assertEquals(GameStatus.InProgress, board.evaluateStatus())
+        assertEquals(0, board.moveHistory.size)
+    }
 }

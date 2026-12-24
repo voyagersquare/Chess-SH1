@@ -201,7 +201,7 @@ fun StatsScreen(
                     .height(10.dp)
                     .clip(RoundedCornerShape(5.dp)),
                 color = WinGreen,
-                trackColor = Color(0xFF2E2822)
+                trackColor = Color(0xFFE4E0D8)
             )
         }
 
@@ -231,7 +231,7 @@ fun StatsScreen(
                     .height(10.dp)
                     .clip(RoundedCornerShape(5.dp)),
                 color = GoldAccent,
-                trackColor = Color(0xFF2E2822)
+                trackColor = Color(0xFFE4E0D8)
             )
         }
 

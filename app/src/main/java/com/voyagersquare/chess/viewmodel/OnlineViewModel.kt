@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.voyagersquare.chess.audio.SoundManager
 import com.voyagersquare.chess.data.PreferencesManager
 import com.voyagersquare.chess.engine.ChessBoard
+import com.voyagersquare.chess.model.CustomTimeSetting
 import com.voyagersquare.chess.model.GameVariant
 import com.voyagersquare.chess.model.Move
 import com.voyagersquare.chess.model.MoveRecord
@@ -38,7 +39,8 @@ enum class OnlineTimeOption(
     RAPID_10_0("10+0", 10, 0, true),
     RAPID_15_10("15+10", 15, 10, true),
     RAPID_15_15("15+15", 15, 15, true),
-    CLASSICAL_30_0("30+0", 30, 0, true)
+    CLASSICAL_30_0("30+0", 30, 0, true),
+    CUSTOM("Prilagođeno", 12, 5, true)
 }
 
 data class IncomingChallenge(val id: String, val fromName: String)
@@ -53,6 +55,7 @@ data class OnlineUiState(
     // Lobby options
     val selectedVariant: GameVariant = GameVariant.STANDARD,
     val selectedTime: OnlineTimeOption = OnlineTimeOption.RAPID_10_0,
+    val customTime: CustomTimeSetting = CustomTimeSetting(minutes = 12, incrementSeconds = 5),
     val selectedRated: Boolean = false,
     val selectedColor: String = "random",
     val friendUsername: String = "",
@@ -74,6 +77,9 @@ data class OnlineUiState(
     val opponentOfferedDraw: Boolean = false,
     val iOfferedDraw: Boolean = false,
     val moveHistory: List<MoveRecord> = emptyList(),
+    val viewingMoveIndex: Int = -1, // -1 live, -2 startpos
+    val canHistoryBack: Boolean = false,
+    val canHistoryForward: Boolean = false,
     val whiteCaptured: List<Piece> = emptyList(),
     val blackCaptured: List<Piece> = emptyList(),
     val materialBalance: Int = 0,
@@ -96,6 +102,18 @@ data class OnlineUiState(
 ) {
     val isGameFinished: Boolean
         get() = gameStatus != "created" && gameStatus != "started"
+
+    val effectiveMinutes: Int
+        get() = if (selectedTime == OnlineTimeOption.CUSTOM) customTime.safeMinutes.coerceAtLeast(1) else selectedTime.minutes
+
+    val effectiveIncrementSec: Int
+        get() = if (selectedTime == OnlineTimeOption.CUSTOM) customTime.safeIncrement else selectedTime.incrementSec
+
+    val effectiveTimeLabel: String
+        get() = if (selectedTime == OnlineTimeOption.CUSTOM) "$effectiveMinutes+$effectiveIncrementSec" else selectedTime.label
+
+    val effectiveSeekSupported: Boolean
+        get() = if (selectedTime == OnlineTimeOption.CUSTOM) CustomTimeSetting(effectiveMinutes, effectiveIncrementSec).isSeekCompatible() else selectedTime.seekSupported
 
     fun resultBanner(): String = when {
         !isGameFinished -> ""
@@ -125,6 +143,7 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     private var isFlipped = false
     private var selectedSquare = Square.NONE
     private var legalFromSelected: List<Move> = emptyList()
+    private var viewingMoveIndex = -1
     private var lastSyncedMoveCount = 0
 
     private val _uiState = MutableStateFlow(OnlineUiState())
@@ -134,6 +153,8 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         val settings = prefs.loadSettings()
         sound.soundEnabled = settings.soundEnabled
         sound.hapticsEnabled = settings.hapticsEnabled
+        val (oMin, oInc) = prefs.loadOnlineCustomTime()
+        _uiState.value = _uiState.value.copy(customTime = CustomTimeSetting(oMin, oInc))
 
         val stored = prefs.loadLichessToken()
         if (stored.isNotBlank()) {
@@ -152,6 +173,15 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTimeOption(option: OnlineTimeOption) {
         _uiState.value = _uiState.value.copy(selectedTime = option)
+    }
+
+    fun setCustomTime(minutes: Int, incrementSec: Int) {
+        val clean = CustomTimeSetting(minutes.coerceIn(1, 180), incrementSec.coerceIn(0, 60))
+        prefs.saveOnlineCustomTime(clean.safeMinutes, clean.safeIncrement)
+        _uiState.value = _uiState.value.copy(
+            customTime = clean,
+            selectedTime = OnlineTimeOption.CUSTOM
+        )
     }
 
     fun toggleRated(rated: Boolean) {
@@ -261,22 +291,23 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     fun startSeek() {
         if (savedToken.isBlank() || _uiState.value.isSeeking) return
         val st = _uiState.value
-        val timeOpt = if (st.selectedTime.seekSupported) st.selectedTime else OnlineTimeOption.RAPID_10_0
-        if (!st.selectedTime.seekSupported) {
+        val useMin = if (st.effectiveSeekSupported) st.effectiveMinutes else 10
+        val useInc = if (st.effectiveSeekSupported) st.effectiveIncrementSec else 0
+        if (!st.effectiveSeekSupported) {
             _uiState.value = st.copy(
-                selectedTime = timeOpt,
-                statusMessage = "Lichess Board API za traženje u predvorju zahtijeva Rapid/Klasični tempo — postavljeno 10+0."
+                selectedTime = OnlineTimeOption.RAPID_10_0,
+                statusMessage = "Lichess Board API za traženje u predvorju zahtijeva Rapid/Klasični tempo (≥ 8 min) — postavljeno 10+0."
             )
         } else {
-            _uiState.value = st.copy(errorMessage = null, statusMessage = "Tražim protivnika (${timeOpt.label})...")
+            _uiState.value = st.copy(errorMessage = null, statusMessage = "Tražim protivnika ($useMin+$useInc)...")
         }
 
         _uiState.value = _uiState.value.copy(isSeeking = true)
         seekJob = viewModelScope.launch(Dispatchers.IO) {
             val res = client.createSeek(
                 token = savedToken,
-                timeMinutes = timeOpt.minutes,
-                incrementSeconds = timeOpt.incrementSec,
+                timeMinutes = useMin,
+                incrementSeconds = useInc,
                 variant = st.selectedVariant,
                 rated = st.selectedRated,
                 color = st.selectedColor
@@ -306,13 +337,15 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.value = st.copy(errorMessage = "Upiši Lichess korisničko ime prijatelja.")
             return
         }
-        _uiState.value = st.copy(errorMessage = null, statusMessage = "Šaljem izazov igraču $target...")
+        val min = st.effectiveMinutes
+        val inc = st.effectiveIncrementSec
+        _uiState.value = st.copy(errorMessage = null, statusMessage = "Šaljem izazov igraču $target ($min+$inc)...")
         viewModelScope.launch(Dispatchers.IO) {
             val res = client.challengePlayer(
                 token = savedToken,
                 username = target,
-                timeMinutes = st.selectedTime.minutes,
-                incrementSeconds = st.selectedTime.incrementSec,
+                timeMinutes = min,
+                incrementSeconds = inc,
                 variant = st.selectedVariant,
                 rated = st.selectedRated,
                 color = st.selectedColor
@@ -332,13 +365,15 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     fun challengeLichessAi(level: Int = 3) {
         val st = _uiState.value
         if (savedToken.isBlank()) return
-        _uiState.value = st.copy(errorMessage = null, statusMessage = "Pokrećem partiju protiv Lichess AI...")
+        val min = st.effectiveMinutes
+        val inc = st.effectiveIncrementSec
+        _uiState.value = st.copy(errorMessage = null, statusMessage = "Pokrećem partiju protiv Lichess AI ($min+$inc)...")
         viewModelScope.launch(Dispatchers.IO) {
             val res = client.challengeAi(
                 token = savedToken,
                 level = level,
-                timeMinutes = st.selectedTime.minutes,
-                incrementSeconds = st.selectedTime.incrementSec,
+                timeMinutes = min,
+                incrementSeconds = inc,
                 variant = st.selectedVariant,
                 color = st.selectedColor
             )
@@ -358,6 +393,7 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         clockJob?.cancel()
         selectedSquare = Square.NONE
         legalFromSelected = emptyList()
+        viewingMoveIndex = -1
         lastSyncedMoveCount = 0
 
         _uiState.value = _uiState.value.copy(
@@ -366,6 +402,11 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             statusMessage = "Učitavam partiju...",
             gameStatus = "started",
             gameWinner = null,
+            opponentOfferedDraw = false,
+            iOfferedDraw = false,
+            viewingMoveIndex = -1,
+            canHistoryBack = false,
+            canHistoryForward = false,
             pendingPromotion = null,
             isSendingMove = false
         )
@@ -455,10 +496,14 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             sound.playGameOver(won || state.winner == null)
         }
 
+        if (movedNow) {
+            viewingMoveIndex = -1
+        }
         selectedSquare = Square.NONE
         legalFromSelected = emptyList()
 
         val (wCap, bCap) = board.capturedPieces()
+        val hasHist = board.moveHistory.isNotEmpty()
         _uiState.value = _uiState.value.copy(
             whiteTimeMs = state.wtimeMs,
             blackTimeMs = state.btimeMs,
@@ -467,6 +512,9 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
             opponentOfferedDraw = opponentDraw,
             iOfferedDraw = myDraw,
             moveHistory = board.moveHistory.toList(),
+            viewingMoveIndex = viewingMoveIndex,
+            canHistoryBack = hasHist && viewingMoveIndex != -2,
+            canHistoryForward = hasHist && viewingMoveIndex != -1,
             whiteCaptured = wCap,
             blackCaptured = bCap,
             materialBalance = board.materialBalance(),
@@ -593,6 +641,52 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value = _uiState.value.copy(boardSnapshot = makeSnapshot())
     }
 
+    fun viewMoveAt(index: Int) {
+        val hist = board.moveHistory
+        viewingMoveIndex = when {
+            hist.isEmpty() -> -1
+            index == -2 -> -2
+            index < 0 || index >= hist.lastIndex -> -1
+            else -> index
+        }
+        selectedSquare = Square.NONE
+        legalFromSelected = emptyList()
+        _uiState.value = _uiState.value.copy(
+            viewingMoveIndex = viewingMoveIndex,
+            canHistoryBack = hist.isNotEmpty() && viewingMoveIndex != -2,
+            canHistoryForward = hist.isNotEmpty() && viewingMoveIndex != -1,
+            boardSnapshot = makeSnapshot()
+        )
+    }
+
+    fun historyStepBack() {
+        val hist = board.moveHistory
+        if (hist.isEmpty()) return
+        val next = when {
+            viewingMoveIndex == -2 -> -2
+            viewingMoveIndex == -1 -> if (hist.size == 1) -2 else hist.lastIndex - 1
+            viewingMoveIndex == 0 -> -2
+            else -> viewingMoveIndex - 1
+        }
+        if (next != viewingMoveIndex) {
+            viewMoveAt(next)
+        }
+    }
+
+    fun historyStepForward() {
+        val hist = board.moveHistory
+        if (hist.isEmpty()) return
+        val next = when {
+            viewingMoveIndex == -1 -> -1
+            viewingMoveIndex == -2 -> if (hist.size == 1) -1 else 0
+            viewingMoveIndex >= hist.lastIndex - 1 -> -1
+            else -> viewingMoveIndex + 1
+        }
+        if (next != viewingMoveIndex) {
+            viewMoveAt(next)
+        }
+    }
+
     fun offerOrAcceptDraw() {
         val gameId = _uiState.value.activeGameId ?: return
         viewModelScope.launch(Dispatchers.IO) {
@@ -621,8 +715,16 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
         clockJob?.cancel()
         selectedSquare = Square.NONE
         legalFromSelected = emptyList()
+        viewingMoveIndex = -1
         _uiState.value = _uiState.value.copy(
             activeGameId = null,
+            gameStatus = "started",
+            gameWinner = null,
+            opponentOfferedDraw = false,
+            iOfferedDraw = false,
+            viewingMoveIndex = -1,
+            canHistoryBack = false,
+            canHistoryForward = false,
             errorMessage = null,
             statusMessage = null,
             pendingPromotion = null,
@@ -631,14 +733,30 @@ class OnlineViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun makeSnapshot(): BoardSnapshot {
-        val last = board.moveHistory.lastOrNull()
-        val checkSq = if (board.isInCheck(board.turn)) board.kingSquare(board.turn) else Square.NONE
+        val displayBoard = when {
+            viewingMoveIndex == -2 -> {
+                ChessBoard(board.variant).apply {
+                    if (initialFen != "startpos") loadFen(initialFen)
+                }
+            }
+            viewingMoveIndex in board.moveHistory.indices ->
+                ChessBoard(board.variant).apply { loadFen(board.moveHistory[viewingMoveIndex].fenAfter) }
+            else -> board
+        }
+        val last = when {
+            viewingMoveIndex == -2 -> null
+            viewingMoveIndex in board.moveHistory.indices -> board.moveHistory[viewingMoveIndex]
+            else -> board.moveHistory.lastOrNull()
+        }
+        val checkSq = if (displayBoard.isInCheck(displayBoard.turn)) displayBoard.kingSquare(displayBoard.turn) else Square.NONE
         return BoardSnapshot(
-            pieces = board.squares.toList(),
-            turn = board.turn,
-            selectedSquare = selectedSquare,
-            legalTargets = legalFromSelected.map { it.to }.toSet(),
-            captureTargets = legalFromSelected.filter { it.isEnPassant || board.pieceAt(it.to) != null }.map { it.to }.toSet(),
+            pieces = displayBoard.squares.toList(),
+            turn = displayBoard.turn,
+            selectedSquare = if (viewingMoveIndex == -1) selectedSquare else Square.NONE,
+            legalTargets = if (viewingMoveIndex == -1) legalFromSelected.map { it.to }.toSet() else emptySet(),
+            captureTargets = if (viewingMoveIndex == -1) {
+                legalFromSelected.filter { it.isEnPassant || board.pieceAt(it.to) != null }.map { it.to }.toSet()
+            } else emptySet(),
             lastMoveFrom = last?.move?.from ?: Square.NONE,
             lastMoveTo = last?.move?.to ?: Square.NONE,
             checkKingSquare = checkSq,

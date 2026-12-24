@@ -64,10 +64,10 @@ fun ChessBoardView(
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
-            .shadow(10.dp, RoundedCornerShape(10.dp))
+            .shadow(6.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF2B221B))
-            .border(2.5.dp, Color(0xFF4A3B2E), RoundedCornerShape(10.dp))
+            .background(Color(0xFF5D4632))
+            .border(1.5.dp, Color(0xFF8C7258), RoundedCornerShape(10.dp))
             .padding(3.dp)
     ) {
         val boardSizePx = constraints.maxWidth.toFloat() - 6f

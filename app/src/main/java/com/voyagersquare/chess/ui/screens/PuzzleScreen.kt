@@ -103,9 +103,9 @@ fun PuzzleScreen(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TagBadge(puzzle.category, GoldAccent, GoldSoft)
-                TagBadge(puzzle.difficultyLabel, IvoryText, Color(0xFF2D2721))
+                TagBadge(puzzle.difficultyLabel, IvoryText, Color(0xFFEBE8E1))
                 if (puzzle.id in state.solvedPuzzleIds) {
-                    TagBadge("✓ Riješeno", WinGreen, Color(0xFF1D3324))
+                    TagBadge("✓ Riješeno", WinGreen, Color(0xFFE8F5ED))
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -134,8 +134,8 @@ fun PuzzleScreen(
             else -> SurfaceBorder
         }
         val feedbackBg = when {
-            state.puzzleSolvedCurrent -> Color(0xFF1A2D20)
-            state.puzzleWrongFlash -> Color(0xFF311B1B)
+            state.puzzleSolvedCurrent -> Color(0xFFE8F5ED)
+            state.puzzleWrongFlash -> Color(0xFFFDECEC)
             else -> SurfaceCard
         }
         Column(
@@ -194,7 +194,7 @@ fun PuzzleScreen(
                 onClick = onNext,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (state.puzzleSolvedCurrent) WinGreen else GoldAccent,
-                    contentColor = ObsidianBg
+                    contentColor = Color.White
                 ),
                 modifier = Modifier.weight(1.2f)
             ) {

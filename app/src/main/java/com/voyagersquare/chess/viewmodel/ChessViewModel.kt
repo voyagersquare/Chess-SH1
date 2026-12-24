@@ -12,6 +12,7 @@ import com.voyagersquare.chess.engine.ChessPuzzles
 import com.voyagersquare.chess.engine.StockfishEngine
 import com.voyagersquare.chess.model.AppScreen
 import com.voyagersquare.chess.model.ChessPuzzle
+import com.voyagersquare.chess.model.CustomTimeSetting
 import com.voyagersquare.chess.model.Difficulty
 import com.voyagersquare.chess.model.GameMode
 import com.voyagersquare.chess.model.GameSettings
@@ -60,6 +61,7 @@ data class ChessUiState(
     val selectedMode: GameMode = GameMode.VS_AI,
     val selectedDifficulty: Difficulty = Difficulty.MEDIUM,
     val selectedTimeControl: TimeControl = TimeControl.RAPID_10_0,
+    val customTime: CustomTimeSetting = CustomTimeSetting(minutes = 7, incrementSeconds = 3),
     val selectedColorChoice: PlayerColorChoice = PlayerColorChoice.WHITE,
     val hasSavedGame: Boolean = false,
     val stockfishAvailable: Boolean = false,
@@ -68,12 +70,13 @@ data class ChessUiState(
     val activeMode: GameMode = GameMode.VS_AI,
     val activeDifficulty: Difficulty = Difficulty.MEDIUM,
     val activeTimeControl: TimeControl = TimeControl.RAPID_10_0,
+    val activeCustomTime: CustomTimeSetting = CustomTimeSetting(minutes = 7, incrementSeconds = 3),
     val activeEngineLabel: String = "Stockfish 19",
     val playerColor: PieceColor = PieceColor.WHITE,
     val status: GameStatus = GameStatus.InProgress,
     val boardSnapshot: BoardSnapshot = emptyBoardSnapshot(),
     val moveHistory: List<MoveRecord> = emptyList(),
-    val viewingMoveIndex: Int = -1, // -1 means live latest position
+    val viewingMoveIndex: Int = -1, // -1 = live latest position, -2 = initial position before move 1
     val whiteCaptured: List<Piece> = emptyList(),
     val blackCaptured: List<Piece> = emptyList(),
     val materialBalance: Int = 0,
@@ -88,6 +91,8 @@ data class ChessUiState(
     val claimDrawReason: String? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val canHistoryBack: Boolean = false,
+    val canHistoryForward: Boolean = false,
     val pendingPromotion: PendingPromotion? = null,
     val showGameOverDialog: Boolean = false,
     val fenString: String = ChessBoard.STANDARD_START_FEN,
@@ -106,7 +111,13 @@ data class ChessUiState(
     val settings: GameSettings = GameSettings(),
     val stats: GameStats = GameStats(),
     val toastMessage: String? = null
-)
+) {
+    val activeHasClock: Boolean
+        get() = if (activeTimeControl == TimeControl.CUSTOM) activeCustomTime.hasClock else activeTimeControl.hasClock
+
+    val activeIncrementMs: Long
+        get() = if (activeTimeControl == TimeControl.CUSTOM) activeCustomTime.safeIncrement * 1000L else activeTimeControl.incrementSeconds * 1000L
+}
 
 private fun emptyBoardSnapshot(): BoardSnapshot = BoardSnapshot(
     pieces = List(64) { null },
@@ -160,6 +171,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val loadedStats = prefs.loadStats()
         val solvedIds = prefs.loadSolvedPuzzleIds()
         val saved = prefs.loadSavedGame()
+        val (cMin, cInc) = prefs.loadCustomTime()
         val sfReady = stockfish.isAvailable
 
         _uiState.value = _uiState.value.copy(
@@ -167,6 +179,8 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             stats = loadedStats,
             solvedPuzzleIds = solvedIds,
             hasSavedGame = saved != null,
+            customTime = CustomTimeSetting(cMin, cInc),
+            activeCustomTime = CustomTimeSetting(cMin, cInc),
             stockfishAvailable = sfReady,
             boardSnapshot = makeSnapshot(board, selectedSquare, currentLegalFromSelected, hintFrom, hintTo, isFlipped)
         )
@@ -177,7 +191,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     fun navigate(screen: AppScreen) {
         if (screen != AppScreen.GAME) {
             stopClock()
-        } else if (_uiState.value.activeTimeControl.hasClock && !_uiState.value.status.isGameOver && board.moveHistory.isNotEmpty()) {
+        } else if (_uiState.value.activeHasClock && !_uiState.value.status.isGameOver && board.moveHistory.isNotEmpty()) {
             startClock()
         }
         _uiState.value = _uiState.value.copy(screen = screen)
@@ -200,6 +214,15 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(selectedTimeControl = timeControl)
     }
 
+    fun setCustomTime(minutes: Int, incrementSeconds: Int) {
+        val clean = CustomTimeSetting(minutes.coerceIn(0, 180), incrementSeconds.coerceIn(0, 60))
+        prefs.saveCustomTime(clean.safeMinutes, clean.safeIncrement)
+        _uiState.value = _uiState.value.copy(
+            customTime = clean,
+            selectedTimeControl = TimeControl.CUSTOM
+        )
+    }
+
     fun selectColorChoice(choice: PlayerColorChoice) {
         _uiState.value = _uiState.value.copy(selectedColorChoice = choice)
     }
@@ -209,6 +232,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         mode: GameMode = _uiState.value.selectedMode,
         difficulty: Difficulty = _uiState.value.selectedDifficulty,
         timeControl: TimeControl = _uiState.value.selectedTimeControl,
+        customTime: CustomTimeSetting = _uiState.value.customTime,
         colorChoice: PlayerColorChoice = _uiState.value.selectedColorChoice,
         customFen: String? = null
     ) {
@@ -240,24 +264,33 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
         isFlipped = (mode == GameMode.VS_AI && resolvedPlayerColor == PieceColor.BLACK)
 
-        val initMs = timeControl.initialSeconds * 1000L
+        val initMs = if (timeControl == TimeControl.CUSTOM) {
+            customTime.initialSeconds * 1000L
+        } else {
+            timeControl.initialSeconds * 1000L
+        }
+
         _uiState.value = _uiState.value.copy(
             screen = AppScreen.GAME,
+            status = GameStatus.InProgress, // CRITICAL FIX: clear previous Resignation/Draw/Timeout state!
             activeVariant = variant,
             activeMode = mode,
             activeDifficulty = difficulty,
             activeTimeControl = timeControl,
+            activeCustomTime = customTime,
             playerColor = resolvedPlayerColor,
             whiteTimeMs = initMs,
             blackTimeMs = initMs,
             clockRunning = false,
             isAiThinking = false,
+            canClaimDraw = false,
+            claimDrawReason = null,
             pendingPromotion = null,
             showGameOverDialog = false,
             hasSavedGame = true
         )
 
-        syncGameState()
+        syncGameState(recomputeEval = true, forceEvaluateStatus = true)
         persistCurrentGame()
 
         if (mode == GameMode.VS_AI && board.turn != resolvedPlayerColor && !board.evaluateStatus().isGameOver) {
@@ -290,10 +323,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.value = _uiState.value.copy(
             screen = AppScreen.GAME,
+            status = GameStatus.InProgress, // CRITICAL FIX: clear previous terminal status!
             activeVariant = saved.variant,
             activeMode = saved.mode,
             activeDifficulty = saved.difficulty,
             activeTimeControl = saved.timeControl,
+            activeCustomTime = _uiState.value.customTime,
             playerColor = saved.playerColor,
             whiteTimeMs = saved.whiteTimeMs,
             blackTimeMs = saved.blackTimeMs,
@@ -301,9 +336,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             showGameOverDialog = false
         )
 
-        syncGameState()
+        syncGameState(recomputeEval = true, forceEvaluateStatus = true)
         val st = board.evaluateStatus()
-        if (!st.isGameOver && saved.timeControl.hasClock && board.moveHistory.isNotEmpty()) {
+        if (!st.isGameOver && _uiState.value.activeHasClock && board.moveHistory.isNotEmpty()) {
             startClock()
         }
         if (!st.isGameOver && saved.mode == GameMode.VS_AI && board.turn != saved.playerColor) {
@@ -393,9 +428,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         viewingMoveIndex = -1
 
         // Apply Fischer increment to the player who just moved
-        val tc = _uiState.value.activeTimeControl
-        if (tc.hasClock && tc.incrementSeconds > 0 && board.moveHistory.size >= 1) {
-            val incMs = tc.incrementSeconds * 1000L
+        val curState = _uiState.value
+        val incMs = curState.activeIncrementMs
+        if (curState.activeHasClock && incMs > 0L && board.moveHistory.size >= 1) {
             if (moverColor == PieceColor.WHITE) {
                 _uiState.value = _uiState.value.copy(whiteTimeMs = _uiState.value.whiteTimeMs + incMs)
             } else {
@@ -424,7 +459,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             isFlipped = board.turn == PieceColor.BLACK
         }
 
-        if (!status.isGameOver && tc.hasClock) {
+        if (!status.isGameOver && curState.activeHasClock) {
             startClock()
         }
 
@@ -557,10 +592,56 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun viewMoveAt(index: Int) {
-        viewingMoveIndex = if (index < 0 || index >= board.moveHistory.lastIndex) -1 else index
+        viewingMoveIndex = when {
+            board.moveHistory.isEmpty() -> -1
+            index == -2 -> -2
+            index < 0 || index >= board.moveHistory.lastIndex -> -1
+            else -> index
+        }
         selectedSquare = Square.NONE
         currentLegalFromSelected = emptyList()
         syncGameState(recomputeEval = false)
+    }
+
+    /**
+     * Steps one ply backward in move history (works during play AND after checkmate/resign/draw!).
+     * -1 = live (after last move), -2 = starting position (before move 1).
+     */
+    fun historyStepBack() {
+        val hist = board.moveHistory
+        if (hist.isEmpty()) return
+        val next = when {
+            viewingMoveIndex == -2 -> -2
+            viewingMoveIndex == -1 -> if (hist.size == 1) -2 else hist.lastIndex - 1
+            viewingMoveIndex == 0 -> -2
+            else -> viewingMoveIndex - 1
+        }
+        if (next != viewingMoveIndex) {
+            viewingMoveIndex = next
+            selectedSquare = Square.NONE
+            currentLegalFromSelected = emptyList()
+            syncGameState(recomputeEval = false)
+        }
+    }
+
+    /**
+     * Steps one ply forward in move history (works during play AND after checkmate/resign/draw!).
+     */
+    fun historyStepForward() {
+        val hist = board.moveHistory
+        if (hist.isEmpty()) return
+        val next = when {
+            viewingMoveIndex == -1 -> -1
+            viewingMoveIndex == -2 -> if (hist.size == 1) -1 else 0
+            viewingMoveIndex >= hist.lastIndex - 1 -> -1
+            else -> viewingMoveIndex + 1
+        }
+        if (next != viewingMoveIndex) {
+            viewingMoveIndex = next
+            selectedSquare = Square.NONE
+            currentLegalFromSelected = emptyList()
+            syncGameState(recomputeEval = false)
+        }
     }
 
     fun claimDraw() {
@@ -580,6 +661,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             isAiThinking = false,
             hasSavedGame = false
         )
+        syncGameState(recomputeEval = false)
     }
 
     fun agreeToDraw() {
@@ -596,6 +678,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             isAiThinking = false,
             hasSavedGame = false
         )
+        syncGameState(recomputeEval = false)
     }
 
     fun resignGame() {
@@ -617,6 +700,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             isAiThinking = false,
             hasSavedGame = false
         )
+        syncGameState(recomputeEval = false)
     }
 
     fun dismissGameOverDialog() {
@@ -637,7 +721,46 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             colorChoice = PlayerColorChoice.WHITE,
             customFen = fen
         )
-        showToast("Pozicija uspješno učitana!")
+        showToast("FEN pozicija uspješno učitana!")
+    }
+
+    fun loadPgnGame(pgn: String) {
+        val parsed = ChessBoard(GameVariant.STANDARD)
+        if (!parsed.loadPgn(pgn)) {
+            showToast("Neispravan PGN zapis — provjeri poteze.")
+            return
+        }
+        aiJob?.cancel()
+        stopClock()
+
+        // Preserve starting FEN if PGN had [FEN "..."] header
+        val fenMatch = Regex("\\[FEN\\s+\"([^\"]+)\"\\]").find(pgn)
+        startFen = fenMatch?.groupValues?.get(1) ?: ChessBoard.STANDARD_START_FEN
+        board = parsed
+        redoStack.clear()
+        selectedSquare = Square.NONE
+        currentLegalFromSelected = emptyList()
+        hintFrom = Square.NONE
+        hintTo = Square.NONE
+        viewingMoveIndex = -1
+        recordedStatsForGame = false
+        isFlipped = false
+
+        _uiState.value = _uiState.value.copy(
+            screen = AppScreen.GAME,
+            status = GameStatus.InProgress,
+            activeVariant = GameVariant.STANDARD,
+            activeMode = GameMode.ANALYSIS,
+            activeTimeControl = TimeControl.UNLIMITED,
+            whiteTimeMs = 0L,
+            blackTimeMs = 0L,
+            clockRunning = false,
+            isAiThinking = false,
+            pendingPromotion = null,
+            showGameOverDialog = false
+        )
+        syncGameState(recomputeEval = true, forceEvaluateStatus = true)
+        showToast("PGN učitan (${board.moveHistory.size} polupoteza)! Koristi Nazad / Naprijed za pregled.")
     }
 
     // --- Chess Clock ---
@@ -653,7 +776,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
                 lastTick = now
 
                 val st = _uiState.value
-                if (st.status.isGameOver || st.screen != AppScreen.GAME || !st.activeTimeControl.hasClock) {
+                if (st.status.isGameOver || st.screen != AppScreen.GAME || !st.activeHasClock) {
                     _uiState.value = st.copy(clockRunning = false)
                     break
                 }
@@ -738,17 +861,18 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private fun syncGameState(recomputeEval: Boolean = true) {
+    private fun syncGameState(recomputeEval: Boolean = true, forceEvaluateStatus: Boolean = false) {
         val (wCap, bCap) = board.capturedPieces()
-        val displayBoard = if (viewingMoveIndex in board.moveHistory.indices) {
-            ChessBoard(board.variant).apply { loadFen(board.moveHistory[viewingMoveIndex].fenAfter) }
-        } else {
-            board
+        val displayBoard = when {
+            viewingMoveIndex == -2 -> ChessBoard(board.variant).apply { loadFen(startFen) }
+            viewingMoveIndex in board.moveHistory.indices ->
+                ChessBoard(board.variant).apply { loadFen(board.moveHistory[viewingMoveIndex].fenAfter) }
+            else -> board
         }
-        val lastRec = if (viewingMoveIndex in board.moveHistory.indices) {
-            board.moveHistory[viewingMoveIndex]
-        } else {
-            board.moveHistory.lastOrNull()
+        val lastRec = when {
+            viewingMoveIndex == -2 -> null
+            viewingMoveIndex in board.moveHistory.indices -> board.moveHistory[viewingMoveIndex]
+            else -> board.moveHistory.lastOrNull()
         }
 
         val checkSq = if (displayBoard.isInCheck(displayBoard.turn)) {
@@ -774,10 +898,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             variant = board.variant
         )
 
-        val liveStatus = if (_uiState.value.status is GameStatus.Resignation ||
-            _uiState.value.status is GameStatus.TimeoutWin ||
-            _uiState.value.status is GameStatus.TimeoutDraw ||
-            _uiState.value.status is GameStatus.DrawByAgreement
+        val liveStatus = if (!forceEvaluateStatus && (
+                _uiState.value.status is GameStatus.Resignation ||
+                    _uiState.value.status is GameStatus.TimeoutWin ||
+                    _uiState.value.status is GameStatus.TimeoutDraw ||
+                    _uiState.value.status is GameStatus.DrawByAgreement
+                )
         ) {
             _uiState.value.status
         } else {
@@ -797,6 +923,10 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             else -> "*"
         }
 
+        val hasHistory = board.moveHistory.isNotEmpty()
+        val canBack = hasHistory && viewingMoveIndex != -2
+        val canFwd = hasHistory && viewingMoveIndex != -1
+
         _uiState.value = _uiState.value.copy(
             status = liveStatus,
             boardSnapshot = snap,
@@ -809,8 +939,10 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             blackChecksGiven = board.blackChecksGiven,
             canClaimDraw = claimReason != null && !liveStatus.isGameOver,
             claimDrawReason = claimReason,
-            canUndo = board.moveHistory.isNotEmpty() && !liveStatus.isGameOver,
+            canUndo = hasHistory && !liveStatus.isGameOver,
             canRedo = redoStack.isNotEmpty() && !liveStatus.isGameOver,
+            canHistoryBack = canBack,
+            canHistoryForward = canFwd,
             fenString = displayBoard.toFen(),
             pgnString = board.toPgn(
                 whiteName = if (_uiState.value.activeMode == GameMode.VS_AI && _uiState.value.playerColor == PieceColor.BLACK)
