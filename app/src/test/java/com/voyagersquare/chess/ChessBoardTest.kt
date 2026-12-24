@@ -229,4 +229,17 @@ class ChessBoardTest {
         assertTrue("Dirty clipboard PGN must parse", b2.loadPgn(dirtyPgn))
         assertEquals(10, b2.moveHistory.size)
     }
+
+    @Test
+    fun loadPgnSupportsCroatianSanGluedResultsAndHistorySnapshots() {
+        val hrPgn = "1. e4 e5 2. Sf3 Sc6 3. Lb5 a6 4. La4 Sf6 5. O-O Le7 6. Te1 b5 7. Lb3 d6 8. c3 O-O1-0"
+        val board = ChessBoard(GameVariant.STANDARD)
+        assertTrue("Croatian SAN PGN with glued result must parse", board.loadPgn(hrPgn))
+        assertEquals(16, board.moveHistory.size)
+        // Verify every history entry fenAfter loads cleanly for Back/Forward navigation
+        for ((idx, rec) in board.moveHistory.withIndex()) {
+            val replay = ChessBoard(GameVariant.STANDARD)
+            assertTrue("fenAfter invalid at ply $idx (${rec.san})", replay.loadFen(rec.fenAfter))
+        }
+    }
 }

@@ -459,6 +459,7 @@ fun GameScreen(
                 enabled = state.canHistoryForward,
                 onStep = onHistoryForward
             )
+            ActionBarButton(Icons.AutoMirrored.Outlined.Undo, s.undo, state.canUndo, onUndo)
             ActionBarButton(Icons.Outlined.Lightbulb, s.hint, !state.status.isGameOver && !state.isAiThinking, onHint)
             ActionBarButton(Icons.Outlined.SwapVert, s.flip, true, onFlip)
             if (state.activeMode == GameMode.LOCAL_2P && !state.status.isGameOver) {

@@ -1,10 +1,18 @@
-# Chess-SH1 za Android (v2.3.0)
+# Chess-SH1 za Android (v2.4.0)
 
-Kompletna, moderna **Chess-SH1** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — na **8 jezika** (hrvatski, engleski, njemački, francuski, talijanski, ruski, kineski, hindi), s ugrađenim **Stockfish 19** (ARM64) engineom, **6 dizajna figura**, **knjigom otvaranja + bazom GM partija** i **online igranjem na Lichess.org**!
+Kompletna, moderna **Chess-SH1** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — na **8 jezika** (hrvatski, engleski, njemački, francuski, talijanski, ruski, kineski, hindi), s ugrađenim **Stockfish 19** (ARM64) engineom, **6 dizajna figura**, **proširenom knjigom otvaranja + sinkroniziranom bazom GM partija** i **online igranjem na Lichess.org**!
 
-## Što je novo u v2.3.0
+## Što je novo u v2.4.0
+- **Ispravak plutajućih figura pri povlačenju** (jedinstveni `pointerInput(Unit)` handler uz zajamčeno čišćenje u `finally`)
+- **Poništavanje poteza (`Poništi`) u AI modu** — jasni gumb u donjoj traci koji radi i dok AI razmišlja ili nakon završetka partije
+- **Sinkronizirana GM baza s igranim otvaranjem** (20 klasičnih GM partija automatski poredanih prema igranom otvaranju / istoj poziciji uz brze filter gumbe)
+- **Proširena knjiga otvaranja (100+ ECO linija)** i bolja PGN podrška (zalijepljeni rezultati `O-O1-0`, simboli ocjene, lokalne oznake figura `S/L/T/D`, otvaranje GM partija od prvog poteza)
+- **Prirodniji akustični drveni zvukovi** (tvrdo drvo na drvenoj ploči, bez elektronskih tonova)
+- **Duži Splash Screen (~2,9 s)** s animacijom i zvukom slaganja figura na ploču
+
+## Što je novo od v2.3.0
 - **Preimenovano u `Chess-SH1`** + **animacija pokretanja sa šahovskim motivom**
-- **Knjiga otvaranja (ECO) i baza velemajstorskih (GM) partija** u AI i Analiza modu — prikaz naziva otvaranja, klikabilni prijedlozi book poteza, **mala knjižica 📖** kao pop-up iznad odigranih book poteza i 12 klasičnih GM partija (Morphy, Anderssen, Fischer, Kasparov, Karpov, Anand, Carlsen, Tal, Capablanca, Alekhine)
+- **Knjiga otvaranja (ECO) i baza velemajstorskih (GM) partija** u AI i Analiza modu — prikaz naziva otvaranja, klikabilni prijedlozi book poteza, **mala knjižica 📖** kao pop-up iznad odigranih book poteza
 - **Neograničeni Pre-Move (Pred potez)** sa strelicama i brojevima redoslijeda (`1`, `2`, `3`...) u offline AI i online Lichess modu
 - **Popravak učitavanja FEN/PGN iz međuspremnika** (Android `ClipboardManager` gumbi *Zalijepi i učitaj*, otpornost na BOM/NBSP/pametne navodnike/crtice, inline greške) i **poboljšano držanje tipki `Nazad` / `Naprijed`**
 - **Prirodni drveni zvukovi** (višeslojni udarac drva, dvostruki zvuk uzimanja, rošada, klizanje po ploči, zvuk pred poteza i book poteza)

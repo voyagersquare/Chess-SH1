@@ -6,8 +6,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,8 +23,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +44,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.voyagersquare.chess.engine.ChessBoard
@@ -55,6 +59,7 @@ import com.voyagersquare.chess.ui.theme.GoldAccent
 import com.voyagersquare.chess.viewmodel.BoardSnapshot
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -76,6 +81,19 @@ fun ChessBoardView(
     var draggingPiece by remember { mutableStateOf<Piece?>(null) }
     var dragPos by remember { mutableStateOf(Offset.Zero) }
     var lastHoverSq by remember { mutableStateOf(Square.NONE) }
+    var boardSizePx by remember { mutableFloatStateOf(0f) }
+
+    // Always clear any stale drag state whenever the board contents/turn change unexpectedly
+    LaunchedEffect(snapshot.pieces, snapshot.turn, snapshot.lastMoveFrom, snapshot.lastMoveTo, snapshot.isFlipped) {
+        if (draggingFrom.isValid() && draggingPiece != null) {
+            val currentAtFrom = snapshot.pieces.getOrNull(draggingFrom.index)
+            if (currentAtFrom != draggingPiece) {
+                draggingFrom = Square.NONE
+                draggingPiece = null
+                lastHoverSq = Square.NONE
+            }
+        }
+    }
 
     // Subtle pop-in animation for the small Book Move badge above played book moves
     val bookPopScale = remember { Animatable(0f) }
@@ -110,6 +128,17 @@ fun ChessBoardView(
     val preMoveFromSquares = remember(snapshot.preMoves) { snapshot.preMoves.map { it.first }.toSet() }
     val preMoveToSquares = remember(snapshot.preMoves) { snapshot.preMoves.map { it.second }.toSet() }
 
+    // Use rememberUpdatedState so pointerInput(Unit) NEVER restarts mid-drag!
+    // (Restarting pointerInput mid-drag when turn/pieces updated was the root cause of floating stuck pieces.)
+    val curSnapshot by rememberUpdatedState(snapshot)
+    val curVirtualPieces by rememberUpdatedState(virtualPieces)
+    val curAllowDragColor by rememberUpdatedState(allowDragColor)
+    val curOnSquareTapped by rememberUpdatedState(onSquareTapped)
+    val curOnPieceDragged by rememberUpdatedState(onPieceDragged)
+    val curOnPiecePickup by rememberUpdatedState(onPiecePickup)
+    val curOnPieceSlide by rememberUpdatedState(onPieceSlide)
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(1f)
@@ -119,17 +148,21 @@ fun ChessBoardView(
             .border(1.5.dp, Color(0xFF8C7258), RoundedCornerShape(10.dp))
             .padding(3.dp)
     ) {
-        val boardSizePx = constraints.maxWidth.toFloat() - 6f
-        val sqPx = boardSizePx / 8f
+        val calcBoardPx = (constraints.maxWidth.toFloat() - 6f).coerceAtLeast(1f)
+        boardSizePx = calcBoardPx
+        val sqPx = calcBoardPx / 8f
         val sqDp = (maxWidth - 6.dp) / 8f
 
         fun offsetToSquare(offset: Offset): Square? {
-            if (sqPx <= 0f) return null
-            val col = (offset.x / sqPx).toInt()
-            val row = (offset.y / sqPx).toInt()
+            val currentBoardPx = boardSizePx
+            val cell = currentBoardPx / 8f
+            if (cell <= 0f) return null
+            val col = (offset.x / cell).toInt()
+            val row = (offset.y / cell).toInt()
             if (col !in 0..7 || row !in 0..7) return null
-            val file = if (snapshot.isFlipped) 7 - col else col
-            val rank = if (snapshot.isFlipped) row else 7 - row
+            val flipped = curSnapshot.isFlipped
+            val file = if (flipped) 7 - col else col
+            val rank = if (flipped) row else 7 - row
             return Square.of(file, rank)
         }
 
@@ -143,56 +176,67 @@ fun ChessBoardView(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(7.dp))
-                .pointerInput(snapshot.isFlipped, snapshot.turn) {
-                    detectTapGestures { pos ->
-                        offsetToSquare(pos)?.let(onSquareTapped)
-                    }
-                }
-                .pointerInput(snapshot.isFlipped, snapshot.turn, virtualPieces, allowDragColor) {
-                    detectDragGestures(
-                        onDragStart = { start ->
-                            val sq = offsetToSquare(start)
-                            if (sq != null) {
-                                val p = virtualPieces.getOrNull(sq.index) ?: snapshot.pieces.getOrNull(sq.index)
-                                val canDrag = p != null && (allowDragColor == null || p.color == allowDragColor || p.color == snapshot.turn)
-                                if (canDrag) {
-                                    draggingFrom = sq
-                                    draggingPiece = p
-                                    dragPos = start
-                                    lastHoverSq = sq
-                                    onPiecePickup?.invoke()
-                                    onSquareTapped(sq)
+                // Unified single-gesture handler: never restarts mid-drag and always resets drag state in finally{}
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startPos = down.position
+                        val startSq = offsetToSquare(startPos)
+                        var currentPos = startPos
+                        var isDragging = false
+
+                        try {
+                            if (startSq != null) {
+                                val p = curVirtualPieces.getOrNull(startSq.index) ?: curSnapshot.pieces.getOrNull(startSq.index)
+                                val allow = curAllowDragColor
+                                val canDrag = p != null && (allow == null || p.color == allow || p.color == curSnapshot.turn)
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!pointer.pressed) {
+                                        break
+                                    }
+                                    currentPos = pointer.position
+                                    val dist = hypot(currentPos.x - startPos.x, currentPos.y - startPos.y)
+                                    if (!isDragging && canDrag && dist > touchSlop) {
+                                        isDragging = true
+                                        draggingFrom = startSq
+                                        draggingPiece = p
+                                        dragPos = currentPos
+                                        lastHoverSq = startSq
+                                        curOnPiecePickup?.invoke()
+                                        curOnSquareTapped(startSq)
+                                    }
+                                    if (isDragging) {
+                                        dragPos = currentPos
+                                        if (pointer.positionChange() != Offset.Zero) {
+                                            pointer.consume()
+                                        }
+                                        val hover = offsetToSquare(currentPos)
+                                        if (hover != null && hover != lastHoverSq) {
+                                            lastHoverSq = hover
+                                            curOnPieceSlide?.invoke()
+                                        }
+                                    }
+                                }
+
+                                if (isDragging) {
+                                    val target = offsetToSquare(currentPos)
+                                    if (target != null && target != startSq) {
+                                        curOnPieceDragged(startSq, target)
+                                    }
+                                } else {
+                                    curOnSquareTapped(startSq)
                                 }
                             }
-                        },
-                        onDrag = { change, _ ->
-                            if (draggingFrom.isValid()) {
-                                change.consume()
-                                dragPos = change.position
-                                val hover = offsetToSquare(change.position)
-                                if (hover != null && hover != lastHoverSq) {
-                                    lastHoverSq = hover
-                                    onPieceSlide?.invoke()
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            if (draggingFrom.isValid()) {
-                                val target = offsetToSquare(dragPos)
-                                if (target != null && target != draggingFrom) {
-                                    onPieceDragged(draggingFrom, target)
-                                }
-                            }
-                            draggingFrom = Square.NONE
-                            draggingPiece = null
-                            lastHoverSq = Square.NONE
-                        },
-                        onDragCancel = {
+                        } finally {
+                            // GUARANTEED cleanup — a piece can NEVER remain frozen/floating halfway across squares!
                             draggingFrom = Square.NONE
                             draggingPiece = null
                             lastHoverSq = Square.NONE
                         }
-                    )
+                    }
                 }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -214,7 +258,7 @@ fun ChessBoardView(
                         }
                         drawRect(color = baseColor, topLeft = topLeft, size = Size(cell, cell))
 
-                        // Pre-move square highlight (distinct sky/violet tint)
+                        // Pre-move square highlight (distinct sky tint)
                         if (sq in preMoveFromSquares || sq in preMoveToSquares) {
                             drawRect(
                                 color = if (sq in preMoveToSquares) Color(0x8838BDF8) else Color(0x5538BDF8),
@@ -307,7 +351,7 @@ fun ChessBoardView(
                     }
                 }
 
-                // Draw pieces on board (using actual positions — ghosted pre-move arrows show queue clearly)
+                // Draw pieces on board
                 for (idx in 0..63) {
                     val piece = snapshot.pieces[idx] ?: continue
                     val sq = Square(idx)
@@ -386,7 +430,7 @@ fun ChessBoardView(
                 }
             }
 
-            // Floating dragged piece slightly enlarged under finger
+            // Floating dragged piece slightly enlarged under finger (guaranteed cleared on pointer up/cancel)
             val dpPiece = draggingPiece
             if (draggingFrom.isValid() && dpPiece != null) {
                 val floatSizeDp = sqDp * 1.18f

@@ -233,6 +233,8 @@ fun ChessApp(
 
             if (showMasterGames) {
                 MasterGamesDialog(
+                    currentOpening = state.currentOpening,
+                    playedMovesUci = state.playedMovesUci,
                     onSelectGame = vm::loadMasterGame,
                     onDismiss = { showMasterGames = false }
                 )
@@ -313,11 +315,12 @@ fun ChessApp(
                 )
             }
 
-            // Chess-themed launch animation overlay
+            // Chess-themed launch animation overlay with wooden piece-setup sound
             if (showSplash) {
                 ChessSplashOverlay(
                     pieceStyle = state.settings.pieceStyle,
                     subtitle = strings.tagline,
+                    onPlaySetupSound = vm::playBoardSetupSound,
                     onFinished = { showSplash = false }
                 )
             }

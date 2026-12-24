@@ -61,4 +61,27 @@ class OpeningBookTest {
         assertTrue(moves.any { it.uci == "e2e4" })
         assertTrue(moves.any { it.uci == "d2d4" })
     }
+
+    @Test
+    fun rankedMasterGamesSyncWithPlayedOpening() {
+        // Philidor -> Morphy Opera Game must be #1
+        val philidorUci = listOf("e2e4", "e7e5", "g1f3", "d7d6")
+        val philidorOpening = OpeningBook.detectOpening(philidorUci)
+        val philidorRanked = OpeningBook.rankedMasterGames(philidorUci, philidorOpening)
+        assertTrue(philidorRanked.first().game.id == "morphy_opera_1858")
+        assertTrue(philidorRanked.first().matchType == com.voyagersquare.chess.engine.GameMatchType.EXACT_POSITION)
+
+        // Sicilian -> Sicilian GM game must be #1
+        val sicilianUci = listOf("e2e4", "c7c5")
+        val sicilianOpening = OpeningBook.detectOpening(sicilianUci)
+        val sicilianRanked = OpeningBook.rankedMasterGames(sicilianUci, sicilianOpening)
+        assertTrue(sicilianRanked.first().game.eco.startsWith("B"))
+        assertTrue(sicilianRanked.first().matchType == com.voyagersquare.chess.engine.GameMatchType.EXACT_POSITION)
+
+        // Dutch -> Capablanca vs Tartakower must be #1
+        val dutchUci = listOf("d2d4", "f7f5")
+        val dutchOpening = OpeningBook.detectOpening(dutchUci)
+        val dutchRanked = OpeningBook.rankedMasterGames(dutchUci, dutchOpening)
+        assertTrue(dutchRanked.first().game.id == "capablanca_tartakower_1924")
+    }
 }

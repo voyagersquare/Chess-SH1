@@ -108,6 +108,7 @@ data class ChessUiState(
     val currentOpening: OpeningInfo? = null,
     val bookMoves: List<BookMoveSuggestion> = emptyList(),
     val bookMoveIndices: Set<Int> = emptySet(),
+    val playedMovesUci: List<String> = emptyList(),
     val preMoveCount: Int = 0,
     // Puzzle Trainer State
     val puzzleIndex: Int = 0,
@@ -636,15 +637,24 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun playBoardSetupSound() = sound.playBoardSetup()
+
     // --- Game Actions ---
     fun undoMove() {
         if (board.moveHistory.isEmpty()) return
         aiJob?.cancel()
         preMoveQueue.clear()
-        _uiState.value = _uiState.value.copy(isAiThinking = false, pendingPromotion = null, showGameOverDialog = false)
+        val wasGameOver = _uiState.value.status.isGameOver
+        _uiState.value = _uiState.value.copy(
+            status = GameStatus.InProgress,
+            isAiThinking = false,
+            pendingPromotion = null,
+            showGameOverDialog = false,
+            preMoveCount = 0
+        )
 
         if (_uiState.value.activeMode == GameMode.VS_AI) {
-            // Undo back to player's turn (usually 2 plies)
+            // Undo back to player's turn (usually 2 plies: AI reply + player move)
             val undone1 = board.undoLastMove() ?: return
             redoStack.add(undone1.move)
             if (board.turn != _uiState.value.playerColor && board.moveHistory.isNotEmpty()) {
@@ -664,8 +674,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         hintTo = Square.NONE
         viewingMoveIndex = -1
         recordedStatsForGame = false
-        syncGameState()
+        syncGameState(recomputeEval = true, forceEvaluateStatus = true)
+        if (wasGameOver && _uiState.value.activeHasClock && !board.evaluateStatus().isGameOver) {
+            startClock()
+        }
         persistCurrentGame()
+        sound.playMove()
     }
 
     fun redoMove() {
@@ -861,7 +875,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    fun loadPgnGame(pgn: String): Boolean {
+    fun loadPgnGame(pgn: String, startAtBeginning: Boolean = false): Boolean {
         val str = stringsFor(_uiState.value.settings.language)
         val trimmed = pgn.trim()
         if (trimmed.isEmpty()) {
@@ -890,7 +904,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         currentLegalFromSelected = emptyList()
         hintFrom = Square.NONE
         hintTo = Square.NONE
-        viewingMoveIndex = -1
+        viewingMoveIndex = if (startAtBeginning && board.moveHistory.isNotEmpty()) -2 else -1
         recordedStatsForGame = false
         isFlipped = false
 
@@ -925,12 +939,12 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         return if (looksLikeFen) {
             loadFenPosition(text)
         } else {
-            loadPgnGame(text)
+            loadPgnGame(text, startAtBeginning = false)
         }
     }
 
     fun loadMasterGame(game: MasterGame) {
-        if (loadPgnGame(game.pgn)) {
+        if (loadPgnGame(game.pgn, startAtBeginning = true)) {
             showToast("${game.white} – ${game.black} (${game.year}) • ${game.eco}")
         }
     }
@@ -1152,7 +1166,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             blackChecksGiven = board.blackChecksGiven,
             canClaimDraw = claimReason != null && !liveStatus.isGameOver,
             claimDrawReason = claimReason,
-            canUndo = hasHistory && !liveStatus.isGameOver,
+            canUndo = hasHistory,
             canRedo = redoStack.isNotEmpty() && !liveStatus.isGameOver,
             canHistoryBack = canBack,
             canHistoryForward = canFwd,
@@ -1167,6 +1181,7 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             currentOpening = currentOpening,
             bookMoves = bookSuggestions,
             bookMoveIndices = bookIndices,
+            playedMovesUci = displayUci,
             preMoveCount = preMoveQueue.size
         )
 

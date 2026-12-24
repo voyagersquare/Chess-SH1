@@ -1115,15 +1115,16 @@ class ChessBoard(val variant: GameVariant = GameVariant.STANDARD) {
     }
 
     /**
-     * Applies a single move written in SAN (e.g. "Nf3", "exd5", "O-O", "0-0-0", "e8=Q+").
+     * Applies a single move written in SAN (English or localized Croatian/German/French/Italian fallback).
      */
     fun applySanMove(rawSan: String): MoveRecord? {
-        val cleaned = rawSan
+        val normalized = rawSan
             .replace("\uFEFF", "")
             .replace("\u00A0", " ")
             .replace('–', '-') // en-dash
             .replace('—', '-') // em-dash
-            .replace("e.p.", "")
+            .replace("e.p.", "", ignoreCase = true)
+            .replace(Regex("(1-0|0-1|1/2-1/2|½-½|\\*)$"), "")
             .trim()
             .trimEnd(',', ';', '.')
             .let {
@@ -1135,38 +1136,57 @@ class ChessBoard(val variant: GameVariant = GameVariant.STANDARD) {
                     else -> it
                 }
             }
-            .replace(Regex("^(O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](=[QRBNqrbn])?)[+#!?†‡*]*$"), "$1")
-            .trimEnd('+', '#', '!', '?', '†', '‡')
+            .replace(Regex("^(O-O-O|O-O|[A-Za-z]?[a-h]?[1-8]?x?[a-h][1-8](=[A-Za-z])?)[+#!?†‡*±=∞−-]*$"), "$1")
+            .trimEnd('+', '#', '!', '?', '†', '‡', '±', '=', '∞', '−')
             .let { s ->
-                // Normalize lowercase promotion like e8=q -> e8=Q
                 if (s.contains('=')) {
                     val idx = s.indexOf('=')
                     s.substring(0, idx + 1) + s.substring(idx + 1).uppercase()
                 } else s
             }
-        if (cleaned.isEmpty()) return null
+        if (normalized.isEmpty()) return null
 
         val legalMoves = generateLegalMoves(turn)
-        for (candidate in legalMoves) {
-            val captured = if (candidate.isEnPassant) {
-                pieceAt(Square.of(candidate.to.file, candidate.from.rank))
-            } else if (candidate.isCastle) {
-                null
-            } else {
-                pieceAt(candidate.to)
+
+        fun tryMatch(sanToken: String): MoveRecord? {
+            for (candidate in legalMoves) {
+                val captured = if (candidate.isEnPassant) {
+                    pieceAt(Square.of(candidate.to.file, candidate.from.rank))
+                } else if (candidate.isCastle) {
+                    null
+                } else {
+                    pieceAt(candidate.to)
+                }
+                val sanBase = buildSanBase(candidate, legalMoves, captured != null)
+                if (sanBase == sanToken) return applyMove(candidate)
+                if (candidate.promotion != null && sanBase.replace("=", "") == sanToken) return applyMove(candidate)
             }
-            val sanBase = buildSanBase(candidate, legalMoves, captured != null)
-            if (sanBase == cleaned) {
-                return applyMove(candidate)
-            }
-            // Allow omitting "=" for promotion (e.g. "e8Q")
-            if (candidate.promotion != null && sanBase.replace("=", "") == cleaned) {
-                return applyMove(candidate)
-            }
+            return null
         }
-        // Fallback: allow UCI move tokens (e.g. "e2e4", "e7e8q")
-        if (cleaned.length in 4..5 && cleaned[0] in 'a'..'h' && cleaned[1] in '1'..'8') {
-            return applyUciMove(cleaned.lowercase())
+
+        // 1. Standard English SAN
+        tryMatch(normalized)?.let { return it }
+
+        // 2. Fallback: Croatian/German/French/Italian piece letters (S->N, L->B, T->R, D->Q)
+        if (normalized.isNotEmpty() && normalized[0] in setOf('S', 'L', 'T', 'D', 'C', 'F', 'A')) {
+            val mappedFirst = when (normalized[0]) {
+                'S', 'C' -> 'N'
+                'L', 'F', 'A' -> 'B'
+                'T' -> 'R'
+                'D' -> 'Q'
+                else -> normalized[0]
+            }
+            val translated = (mappedFirst + normalized.drop(1))
+                .replace("=D", "=Q")
+                .replace("=T", "=R")
+                .replace("=L", "=B")
+                .replace("=S", "=N")
+            tryMatch(translated)?.let { return it }
+        }
+
+        // 3. Fallback: UCI move tokens (e.g. "e2e4", "e7e8q")
+        if (normalized.length in 4..5 && normalized[0] in 'a'..'h' && normalized[1] in '1'..'8') {
+            return applyUciMove(normalized.lowercase())
         }
         return null
     }
@@ -1174,8 +1194,7 @@ class ChessBoard(val variant: GameVariant = GameVariant.STANDARD) {
     /**
      * Parses and loads a full PGN string (including optional [FEN "..."] header, comments {},
      * semicolon line comments, nested variations (), move numbers, NAGs, BOM/NBSP, smart quotes,
-     * en-dash castling, and game result).
-     * Returns true if parsing succeeded with at least one move or a valid [FEN] header.
+     * en-dash castling, glued results, localized piece letters, and game result).
      */
     fun loadPgn(pgn: String): Boolean {
         val text = pgn
@@ -1213,12 +1232,14 @@ class ChessBoard(val variant: GameVariant = GameVariant.STANDARD) {
         }
 
         val tokens = mainLine.toString()
+            .replace(Regex("(1-0|0-1|1/2-1/2|½-½)"), " $1 ")
             .split(Regex("\\s+"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .filterNot { tok ->
                 tok.startsWith("$") ||
                     tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || tok == "½-½" || tok == "*" ||
+                    tok == "±" || tok == "=" || tok == "∞" || tok == "+-" || tok == "-+" ||
                     tok.equals("e.p.", ignoreCase = true) ||
                     tok.matches(Regex("^\\d+\\.*$")) ||
                     tok == "..." || tok == ".."
