@@ -223,9 +223,7 @@ fun GameScreen(
                         )
                     }
                     state.bookMoves.take(5).forEach { bm ->
-                        val canTap = !state.status.isGameOver &&
-                            !state.isAiThinking &&
-                            state.viewingMoveIndex == -1 &&
+                        val canTap = !(state.isAiThinking && state.viewingMoveIndex == -1) &&
                             (state.activeMode == GameMode.ANALYSIS || state.boardSnapshot.turn == state.playerColor)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

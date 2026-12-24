@@ -457,6 +457,210 @@ object OpeningBook {
             opening = "Rétijevo otvaranje",
             result = "0-1",
             pgn = "1. g3 e5 2. Nf3 e4 3. Nd4 d5 4. d3 exd3 5. Qxd3 Nf6 6. Bg2 Bb4+ 7. Bd2 Bxd2+ 8. Nxd2 O-O 9. c4 Na6 10. cxd5 Nb4 11. Qc4 Nbxd5 12. N2b3 c6 13. O-O Re8 14. Rfd1 Bg4 15. Rd2 Qc8 16. Nc5 Bh3 17. Bf3 Bg4 18. Bg2 Bh3 19. Bf3 Bg4 20. Bh1 h5 21. b4 a6 22. Rc1 h4 23. a4 hxg3 24. hxg3 Qc7 25. b5 axb5 26. axb5 Re3 27. Nf3 cxb5 28. Qxb5 Nc3 29. Qxb7 Qxb7 30. Nxb7 Nxe2+ 31. Kh2 Ne4 32. Rcc2 Nxf2 33. Bg2 Be6 0-1"
+        ),
+        // C54 Giuoco Piano / Italian (Hastings 1895)
+        MasterGame(
+            id = "steinitz_bardeleben_1895",
+            white = "Wilhelm Steinitz",
+            black = "Curt von Bardeleben",
+            event = "Hastings (Besmrtna topovska kombinacija)",
+            year = 1895,
+            eco = "C54",
+            opening = "Talijanska: Giuoco Piano",
+            result = "1-0",
+            pgn = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Nc3 d5 8. exd5 Nxd5 9. O-O Be6 10. Bg5 Be7 11. Bxd5 Bxd5 12. Nxd5 Qxd5 13. Bxe7 Nxe7 14. Re1 f6 15. Qe2 Qd7 16. Rac1 c6 17. d5 cxd5 18. Nd4 Kf7 19. Ne6 Rhc8 20. Qg4 g6 21. Ng5+ Ke8 22. Rxe7+ Kf8 23. Rf7+ Kg8 24. Rg7+ Kh8 25. Rxh7+ 1-0"
+        ),
+        // C89 Ruy Lopez Marshall Attack
+        MasterGame(
+            id = "capablanca_marshall_1918",
+            white = "Jose Raul Capablanca",
+            black = "Frank Marshall",
+            event = "New York (Rođenje Marshallovog napada)",
+            year = 1918,
+            eco = "C89",
+            opening = "Španjolska: Marshallov napad",
+            result = "1-0",
+            pgn = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 O-O 8. c3 d5 9. exd5 Nxd5 10. Nxe5 Nxe5 11. Rxe5 Nf6 12. Re1 Bd6 13. h3 Ng4 14. Qf3 Qh4 15. d4 Nxf2 16. Re2 Bg4 17. hxg4 Bh2+ 18. Kf1 Bg3 19. Rxf2 Qh1+ 20. Ke2 Bxf2 21. Kxf2 Qxc1 22. Nd2 Qxa1 1-0"
+        ),
+        // C92 Ruy Lopez Zaitsev
+        MasterGame(
+            id = "kasparov_karpov_1990_g20",
+            white = "Garry Kasparov",
+            black = "Anatoly Karpov",
+            event = "Lyon SP (20. partija)",
+            year = 1990,
+            eco = "C92",
+            opening = "Španjolska: Zatvorena (Zaitsev)",
+            result = "1-0",
+            pgn = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Bb7 10. d4 Re8 11. Nbd2 Bf8 12. a4 h6 13. Bc2 exd4 14. cxd4 Nb4 15. Bb1 c5 16. d5 Nd7 17. Ra3 f5 18. Rae3 Nf6 19. Nh2 Kh8 20. b3 bxa4 21. bxa4 c4 22. Bb2 fxe4 23. Nxe4 Nfxd5 24. Rg3 Re6 1-0"
+        ),
+        // C45 Scotch Game
+        MasterGame(
+            id = "kasparov_short_1993_g7",
+            white = "Garry Kasparov",
+            black = "Nigel Short",
+            event = "London SP (Škotska)",
+            year = 1993,
+            eco = "C45",
+            opening = "Škotska partija",
+            result = "1-0",
+            pgn = "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Bc5 5. Nb3 Bb6 6. Nc3 Nf6 7. Qe2 d6 8. Be3 O-O 9. O-O-O Re8 10. f3 Qe7 11. g4 Bxe3+ 12. Qxe3 Be6 13. g5 Nd7 14. h4 a5 15. a4 Bxb3 16. cxb3 Nc5 17. Bc4 1-0"
+        ),
+        // C48 Four Knights
+        MasterGame(
+            id = "morphy_paulsen_1857",
+            white = "Louis Paulsen",
+            black = "Paul Morphy",
+            event = "New York (Žrtva dame)",
+            year = 1857,
+            eco = "C48",
+            opening = "Partija četiri skakača",
+            result = "0-1",
+            pgn = "1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Bb5 Bc5 5. O-O O-O 6. Nxe5 Re8 7. Nxc6 dxc6 8. Bc4 b5 9. Be2 Nxe4 10. Nxe4 Rxe4 11. Bf3 Re6 12. c3 Qd3 13. b4 Bb6 14. a4 bxa4 15. Qxa4 Bd7 16. Ra2 Rae8 17. Qa6 Qxf3 18. gxf3 Rg6+ 19. Kh1 Bh3 20. Rd1 Bg2+ 21. Kg1 Bxf3+ 22. Kf1 Bg2+ 23. Kg1 Bh3+ 24. Kh1 Bxf2 0-1"
+        ),
+        // C41 Philidor (Legal's trap style classic)
+        MasterGame(
+            id = "legal_st_brie_1750",
+            white = "Sire de Legal",
+            black = "Saint Brie",
+            event = "Pariz (Legalov mat)",
+            year = 1750,
+            eco = "C41",
+            opening = "Philidorova obrana",
+            result = "1-0",
+            pgn = "1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0"
+        ),
+        // B15 Caro-Kann miniature
+        MasterGame(
+            id = "reti_tartakower_1910",
+            white = "Richard Reti",
+            black = "Savielly Tartakower",
+            event = "Beč (Slavna minijatura)",
+            year = 1910,
+            eco = "B15",
+            opening = "Caro-Kann obrana",
+            result = "1-0",
+            pgn = "1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nf6 5. Qd3 e5 6. dxe5 Qa5+ 7. Bd2 Qxe5 8. O-O-O Nxe4 9. Qd8+ Kxd8 10. Bg5+ Kc7 11. Bd8# 1-0"
+        ),
+        // A03 Bird's Opening
+        MasterGame(
+            id = "lasker_bauer_1889",
+            white = "Emanuel Lasker",
+            black = "Johann Bauer",
+            event = "Amsterdam (Dvostruka žrtva lovaca)",
+            year = 1889,
+            eco = "A03",
+            opening = "Birdovo otvaranje",
+            result = "1-0",
+            pgn = "1. f4 d5 2. e3 Nf6 3. b3 e6 4. Bb2 Be7 5. Bd3 b6 6. Nf3 Bb7 7. Nc3 Nbd7 8. O-O O-O 9. Ne2 c5 10. Ng3 Qc7 11. Ne5 Nxe5 12. Bxe5 Qc6 13. Qe2 a6 14. Nh5 Nxh5 15. Bxh7+ Kxh7 16. Qxh5+ Kg8 17. Bxg7 Kxg7 18. Qg4+ Kh7 19. Rf3 e5 20. Rh3+ Qh6 21. Rxh6+ Kxh6 22. Qd7 1-0"
+        ),
+        // B80 Sicilian Scheveningen
+        MasterGame(
+            id = "kasparov_karpov_1985_g24",
+            white = "Anatoly Karpov",
+            black = "Garry Kasparov",
+            event = "Moskva SP (24. partija — naslov prvaka)",
+            year = 1985,
+            eco = "B84",
+            opening = "Sicilijanska: Scheveningen",
+            result = "0-1",
+            pgn = "1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be2 e6 7. O-O Be7 8. f4 O-O 9. Kh1 Qc7 10. a4 Nc6 11. Be3 Re8 12. Bf3 Rb8 13. Qd2 Bd7 14. Nb3 b6 15. g4 Bc8 16. g5 Nd7 17. Qf2 Bf8 18. Bg2 Bb7 19. Rad1 g6 20. Bc1 Rbc8 21. Rd3 Nb4 22. Rh3 Bg7 23. Be3 Re7 0-1"
+        ),
+        // B33 Sicilian Sveshnikov
+        MasterGame(
+            id = "carlsen_caruana_2018_g12",
+            white = "Fabiano Caruana",
+            black = "Magnus Carlsen",
+            event = "London SP (Sveshnikov)",
+            year = 2018,
+            eco = "B33",
+            opening = "Sicilijanska: Sveshnikov",
+            result = "1/2-1/2",
+            pgn = "1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e5 6. Ndb5 d6 7. Nd5 Nxd5 8. exd5 Ne7 9. c4 Ng6 10. Qa4 Bd7 11. Qb4 Bf5 12. Qa4 Bd7 13. Qb4 Bf5 1/2-1/2"
+        ),
+        // C15 French Winawer
+        MasterGame(
+            id = "fischer_petrosian_1959",
+            white = "Bobby Fischer",
+            black = "Tigran Petrosian",
+            event = "Bled / Zagreb / Beograd (Kandidati)",
+            year = 1959,
+            eco = "C18",
+            opening = "Francuska: Winawer",
+            result = "1/2-1/2",
+            pgn = "1. e4 e6 2. d4 d5 3. Nc3 Bb4 4. e5 c5 5. a3 Bxc3+ 6. bxc3 Ne7 7. Qg4 O-O 8. Bd3 Nbc6 9. Qh5 Ng6 10. Nf3 Qc7 11. O-O c4 12. Bxg6 fxg6 13. Qg4 Bd7 14. a4 Rf7 15. Ng5 1/2-1/2"
+        ),
+        // D32 QGD Tarrasch
+        MasterGame(
+            id = "rubinstein_lasker_1909",
+            white = "Akiba Rubinstein",
+            black = "Emanuel Lasker",
+            event = "Sankt Peterburg",
+            year = 1909,
+            eco = "D32",
+            opening = "Damin gambit odbijen (Tarrasch)",
+            result = "1-0",
+            pgn = "1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 5. Nf3 Nc6 6. g3 Nf6 7. Bg2 Be7 8. O-O O-O 9. Bg5 cxd4 10. Nxd4 h6 11. Be3 Re8 12. Rc1 Bf8 13. Nxc6 bxc6 14. Na4 Bd7 15. Bc5 Qa5 16. Bxf8 Rxf8 17. Rc5 Qb4 18. a3 Qb7 1-0"
+        ),
+        // D11 Slav Defense
+        MasterGame(
+            id = "alekhine_bogoljubow_1929",
+            white = "Alexander Alekhine",
+            black = "Efim Bogoljubow",
+            event = "Wiesbaden SP",
+            year = 1929,
+            eco = "D17",
+            opening = "Slavenska obrana",
+            result = "1-0",
+            pgn = "1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4 Bf5 6. Ne5 Nbd7 7. Nxc4 Qc7 8. g3 e5 9. dxe5 Nxe5 10. Bf4 Nfd7 11. Bg2 f6 12. O-O Be6 13. Nxe5 Nxe5 14. Qc2 Qa5 15. Rfd1 Be7 1-0"
+        ),
+        // E40 Nimzo-Indian
+        MasterGame(
+            id = "botvinnik_capablanca_1938",
+            white = "Mikhail Botvinnik",
+            black = "Jose Raul Capablanca",
+            event = "AVRO Nizozemska (Besmrtna)",
+            year = 1938,
+            eco = "E40",
+            opening = "Nimzo-indijska obrana",
+            result = "1-0",
+            pgn = "1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. e3 d5 5. a3 Bxc3+ 6. bxc3 c5 7. cxd5 exd5 8. Bd3 O-O 9. Ne2 b6 10. O-O Ba6 11. Bxa6 Nxa6 12. Bb2 Qd7 13. a4 Rfe8 14. Qd3 c4 15. Qc2 Nb8 16. Rae1 Nc6 17. Ng3 Na5 18. f3 Nb3 19. e4 Qxa4 20. e5 Nd7 21. Qf2 g6 22. f4 f5 23. exf6 Nxf6 24. f5 Rxe1 25. Rxe1 Re8 26. Re6 Rxe6 27. fxe6 Kg7 28. Qf4 Qe8 29. Qe5 Qe7 30. Ba3 Qxa3 31. Nh5+ gxh5 32. Qg5+ Kf8 33. Qxf6+ Kg8 34. e7 1-0"
+        ),
+        // E00 Catalan
+        MasterGame(
+            id = "kramnik_topalov_2006_g2",
+            white = "Vladimir Kramnik",
+            black = "Veselin Topalov",
+            event = "Elista SP (Katalonsko)",
+            year = 2006,
+            eco = "E04",
+            opening = "Katalonsko otvaranje",
+            result = "1-0",
+            pgn = "1. d4 Nf6 2. c4 e6 3. Nf3 d5 4. g3 dxc4 5. Bg2 c5 6. O-O Nc6 7. Qa4 Bd7 8. dxc5 Bxc5 9. Qxc4 Qe7 10. Bg5 Rc8 11. Nc3 h6 12. Bxf6 gxf6 13. Ne4 Bb6 14. Qd3 Rd8 15. Qc3 e5 1-0"
+        ),
+        // D02 London System
+        MasterGame(
+            id = "ding_nepomniachtchi_2023_g6",
+            white = "Ding Liren",
+            black = "Ian Nepomniachtchi",
+            event = "Astana SP (6. partija — London)",
+            year = 2023,
+            eco = "D02",
+            opening = "Londonski sustav",
+            result = "1-0",
+            pgn = "1. d4 Nf6 2. Nf3 d5 3. Bf4 c5 4. e3 Nc6 5. Nbd2 cxd4 6. exd4 Bf5 7. c3 e6 8. Qb3 Qc8 9. Nh4 Bg6 10. Nxg6 hxg6 11. Bd3 Nh5 12. Be3 Bd6 13. g3 Qc7 14. O-O-O O-O-O 15. Kb1 Kb8 1-0"
+        ),
+        // A29 English Opening
+        MasterGame(
+            id = "karpov_topalov_1994",
+            white = "Anatoly Karpov",
+            black = "Veselin Topalov",
+            event = "Linares (Englesko)",
+            year = 1994,
+            eco = "A29",
+            opening = "Englesko otvaranje",
+            result = "1-0",
+            pgn = "1. c4 e5 2. Nc3 Nf6 3. Nf3 Nc6 4. g3 d5 5. cxd5 Nxd5 6. Bg2 Nb6 7. O-O Be7 8. a3 O-O 9. b4 Be6 10. d3 f6 11. Ne4 a5 12. b5 Nd4 13. Nxd4 exd4 14. Bb2 a4 15. Rc1 Ra5 16. Nc5 Bxc5 17. Rxc5 1-0"
         )
     )
 

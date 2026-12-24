@@ -375,17 +375,62 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         syncGameState(recomputeEval = false)
     }
 
+    private fun targetPlyCountForViewing(): Int = when {
+        viewingMoveIndex == -2 -> 0
+        viewingMoveIndex in board.moveHistory.indices -> viewingMoveIndex + 1
+        else -> board.moveHistory.size
+    }
+
+    private fun displayBoardForViewing(): ChessBoard = when {
+        viewingMoveIndex == -2 -> ChessBoard(board.variant).apply { loadFen(startFen) }
+        viewingMoveIndex in board.moveHistory.indices ->
+            ChessBoard(board.variant).apply { loadFen(board.moveHistory[viewingMoveIndex].fenAfter) }
+        else -> board
+    }
+
+    /**
+     * Rewinds the live board cleanly to the currently viewed history position
+     * so the user can immediately play a different move (e.g. Bishop instead of Knight).
+     */
+    private fun rewindBoardToViewing(): Boolean {
+        if (viewingMoveIndex == -1) return false
+        val targetPlies = targetPlyCountForViewing()
+        aiJob?.cancel()
+        preMoveQueue.clear()
+        while (board.moveHistory.size > targetPlies) {
+            board.undoLastMove()
+        }
+        redoStack.clear()
+        hintFrom = Square.NONE
+        hintTo = Square.NONE
+        viewingMoveIndex = -1
+        recordedStatsForGame = false
+        _uiState.value = _uiState.value.copy(
+            status = GameStatus.InProgress,
+            isAiThinking = false,
+            pendingPromotion = null,
+            showGameOverDialog = false,
+            preMoveCount = 0
+        )
+        return true
+    }
+
     fun playBookMove(uci: String) {
         val st = _uiState.value
-        if (st.status.isGameOver || st.isAiThinking || viewingMoveIndex != -1) return
-        if (st.activeMode == GameMode.VS_AI && board.turn != st.playerColor) return
+        if (st.isAiThinking && viewingMoveIndex == -1) return
+        val viewed = displayBoardForViewing()
+        if (st.activeMode == GameMode.VS_AI && viewed.turn != st.playerColor) return
+        if (st.status.isGameOver && viewingMoveIndex == -1) return
+        if (viewingMoveIndex != -1) {
+            rewindBoardToViewing()
+        }
         val move = board.generateLegalMoves(board.turn).firstOrNull { it.toUci() == uci } ?: return
         executeMove(move)
     }
 
     private fun isPreMoveMode(): Boolean {
         val st = _uiState.value
-        return !st.status.isGameOver && st.activeMode == GameMode.VS_AI && (board.turn != st.playerColor || st.isAiThinking)
+        return viewingMoveIndex == -1 && !st.status.isGameOver && st.activeMode == GameMode.VS_AI && (board.turn != st.playerColor || st.isAiThinking)
     }
 
     private fun virtualPieceAtAfterPreMoves(sq: Square): Piece? {
@@ -400,13 +445,47 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
     // --- Board Interaction (Game) ---
     fun onSquareTapped(sq: Square) {
         val st = _uiState.value
-        if (st.status.isGameOver || st.pendingPromotion != null) return
+        if (st.pendingPromotion != null) return
+
+        // Allow selecting & playing a DIFFERENT move straight from a stepped-back history position!
         if (viewingMoveIndex != -1) {
-            // Return to live position on tap
-            viewingMoveIndex = -1
+            val viewBoard = displayBoardForViewing()
+            val canBranchTurn = (st.activeMode != GameMode.VS_AI) || (viewBoard.turn == st.playerColor)
+            if (!canBranchTurn) {
+                // In AI mode while viewing opponent's reply, jump one step closer to player's turn on tap
+                historyStepBack()
+                return
+            }
+
+            // If a piece on the historical board is already selected and target square is legal -> branch & play!
+            if (selectedSquare.isValid()) {
+                val matching = currentLegalFromSelected.filter { it.to == sq }
+                if (matching.isNotEmpty()) {
+                    val fromSq = selectedSquare
+                    rewindBoardToViewing()
+                    val realMoves = board.legalMovesFrom(fromSq).filter { it.to == sq }
+                    if (realMoves.isNotEmpty()) {
+                        attemptMove(fromSq, sq, realMoves)
+                        return
+                    }
+                }
+            }
+
+            // Otherwise select a piece on the historical board and preview its legal moves!
+            val piece = viewBoard.pieceAt(sq)
+            if (piece != null && piece.color == viewBoard.turn) {
+                selectedSquare = sq
+                currentLegalFromSelected = viewBoard.legalMovesFrom(sq)
+                sound.playPickup()
+            } else {
+                selectedSquare = Square.NONE
+                currentLegalFromSelected = emptyList()
+            }
             syncGameState(recomputeEval = false)
             return
         }
+
+        if (st.status.isGameOver) return
 
         // Unlimited Pre-Move queueing when waiting for AI!
         if (isPreMoveMode()) {
@@ -458,8 +537,26 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onPieceDragged(from: Square, to: Square) {
         val st = _uiState.value
-        if (st.status.isGameOver || st.pendingPromotion != null || viewingMoveIndex != -1) return
+        if (st.pendingPromotion != null) return
         if (from == to) return
+
+        // Allow dragging an alternative move directly from a stepped-back history position!
+        if (viewingMoveIndex != -1) {
+            val viewBoard = displayBoardForViewing()
+            val canBranchTurn = (st.activeMode != GameMode.VS_AI) || (viewBoard.turn == st.playerColor)
+            if (!canBranchTurn) return
+            val candidateMoves = viewBoard.legalMovesFrom(from).filter { it.to == to }
+            if (candidateMoves.isNotEmpty()) {
+                rewindBoardToViewing()
+                val realMoves = board.legalMovesFrom(from).filter { it.to == to }
+                if (realMoves.isNotEmpty()) {
+                    attemptMove(from, to, realMoves)
+                }
+            }
+            return
+        }
+
+        if (st.status.isGameOver) return
 
         // Unlimited Pre-Move queueing via drag when AI is thinking!
         if (isPreMoveMode()) {
@@ -641,10 +738,13 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Game Actions ---
     fun undoMove() {
-        if (board.moveHistory.isEmpty()) return
+        if (board.moveHistory.isEmpty() && viewingMoveIndex == -1) return
         aiJob?.cancel()
         preMoveQueue.clear()
         val wasGameOver = _uiState.value.status.isGameOver
+        val wasViewingHistory = viewingMoveIndex != -1
+        val targetPlies = targetPlyCountForViewing()
+
         _uiState.value = _uiState.value.copy(
             status = GameStatus.InProgress,
             isAiThinking = false,
@@ -653,7 +753,20 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
             preMoveCount = 0
         )
 
-        if (_uiState.value.activeMode == GameMode.VS_AI) {
+        if (wasViewingHistory) {
+            // Rewind directly to the position the user stepped back to!
+            while (board.moveHistory.size > targetPlies) {
+                val undone = board.undoLastMove() ?: break
+                redoStack.add(undone.move)
+            }
+            if (_uiState.value.activeMode == GameMode.VS_AI &&
+                board.turn != _uiState.value.playerColor &&
+                board.moveHistory.isNotEmpty()
+            ) {
+                val undone = board.undoLastMove()
+                if (undone != null) redoStack.add(undone.move)
+            }
+        } else if (_uiState.value.activeMode == GameMode.VS_AI) {
             // Undo back to player's turn (usually 2 plies: AI reply + player move)
             val undone1 = board.undoLastMove() ?: return
             redoStack.add(undone1.move)
@@ -1109,11 +1222,9 @@ class ChessViewModel(application: Application) : AndroidViewModel(application) {
         val snap = BoardSnapshot(
             pieces = displayBoard.squares.toList(),
             turn = displayBoard.turn,
-            selectedSquare = if (viewingMoveIndex == -1) selectedSquare else Square.NONE,
-            legalTargets = if (viewingMoveIndex == -1) currentLegalFromSelected.map { it.to }.toSet() else emptySet(),
-            captureTargets = if (viewingMoveIndex == -1) {
-                currentLegalFromSelected.filter { it.isEnPassant || board.pieceAt(it.to) != null }.map { it.to }.toSet()
-            } else emptySet(),
+            selectedSquare = selectedSquare,
+            legalTargets = currentLegalFromSelected.map { it.to }.toSet(),
+            captureTargets = currentLegalFromSelected.filter { it.isEnPassant || displayBoard.pieceAt(it.to) != null }.map { it.to }.toSet(),
             lastMoveFrom = lastRec?.move?.from ?: Square.NONE,
             lastMoveTo = lastRec?.move?.to ?: Square.NONE,
             checkKingSquare = checkSq,

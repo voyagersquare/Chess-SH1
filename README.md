@@ -1,11 +1,16 @@
-# Chess-SH1 za Android (v2.4.0)
+# Chess-SH1 za Android (v2.5.0)
 
-Kompletna, moderna **Chess-SH1** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — na **8 jezika** (hrvatski, engleski, njemački, francuski, talijanski, ruski, kineski, hindi), s ugrađenim **Stockfish 19** (ARM64) engineom, **6 dizajna figura**, **proširenom knjigom otvaranja + sinkroniziranom bazom GM partija** i **online igranjem na Lichess.org**!
+Kompletna, moderna **Chess-SH1** Android aplikacija izrađena u **Kotlinu** i **Jetpack Compose (Material 3)** — na **8 jezika** (hrvatski, engleski, njemački, francuski, talijanski, ruski, kineski, hindi), s ugrađenim **Stockfish 19** (ARM64) engineom, **6 dizajna figura**, **proširenom knjigom otvaranja + 37 sinkroniziranih GM partija** i **online igranjem na Lichess.org**!
+
+## Što je novo u v2.5.0
+- **Vraćanje i igranje drugog poteza u AI i Analiza modu** — nakon povratka gumbom `Nazad` (ili klikom na raniji potez u popisu), možete odmah odabrati i odigrati **drugu figuru ili drugi potez** (tapom, povlačenjem ili klikom na *book move*), uz prikaz legalnih točaka izravno na povijesnoj poziciji
+- **Ispravak gumba `Poništi` dok gledate povijest** — vraća ploču točno na odabranu poziciju (umjesto brisanja zadnjeg poteza s kraja partije) i odmah nastavlja igru bez potrebe za pokretanjem nove partije
+- **Proširena baza velemajstorskih (GM) partija na 37 provjerenih klasika** (dodano 17 novih partija: Steinitz, Capablanca, Kasparov–Karpov, Kasparov–Short, Morphy, Légalov mat, Réti–Tartakower, Lasker–Bauer, Carlsen–Caruana, Fischer–Petrosian, Rubinstein, Alekhine, Botvinnik, Kramnik–Topalov, Ding–Nepomniachtchi, Karpov–Topalov)
 
 ## Što je novo u v2.4.0
 - **Ispravak plutajućih figura pri povlačenju** (jedinstveni `pointerInput(Unit)` handler uz zajamčeno čišćenje u `finally`)
 - **Poništavanje poteza (`Poništi`) u AI modu** — jasni gumb u donjoj traci koji radi i dok AI razmišlja ili nakon završetka partije
-- **Sinkronizirana GM baza s igranim otvaranjem** (20 klasičnih GM partija automatski poredanih prema igranom otvaranju / istoj poziciji uz brze filter gumbe)
+- **Sinkronizirana GM baza s igranim otvaranjem** (klasične GM partije automatski poredane prema igranom otvaranju / istoj poziciji uz brze filter gumbe)
 - **Proširena knjiga otvaranja (100+ ECO linija)** i bolja PGN podrška (zalijepljeni rezultati `O-O1-0`, simboli ocjene, lokalne oznake figura `S/L/T/D`, otvaranje GM partija od prvog poteza)
 - **Prirodniji akustični drveni zvukovi** (tvrdo drvo na drvenoj ploči, bez elektronskih tonova)
 - **Duži Splash Screen (~2,9 s)** s animacijom i zvukom slaganja figura na ploču

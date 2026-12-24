@@ -12,7 +12,7 @@ class OpeningBookTest {
 
     @Test
     fun allMasterGamesParseWithoutAnyIllegalMove() {
-        assertTrue("Expected at least 10 curated master games", OpeningBook.MASTER_GAMES.size >= 10)
+        assertTrue("Expected at least 35 curated master games, got ${OpeningBook.MASTER_GAMES.size}", OpeningBook.MASTER_GAMES.size >= 35)
         val errors = mutableListOf<String>()
         for (game in OpeningBook.MASTER_GAMES) {
             val board = ChessBoard(GameVariant.STANDARD)
@@ -29,8 +29,11 @@ class OpeningBookTest {
                     }
                 }
                 errors.add("${game.id}: failed at $bad")
-            } else if (board.moveHistory.size < 20) {
-                errors.add("${game.id}: too few moves (${board.moveHistory.size})")
+            } else {
+                val isMiniatureMate = board.evaluateStatus() is com.voyagersquare.chess.model.GameStatus.Checkmate && board.moveHistory.size >= 12
+                if (board.moveHistory.size < 20 && !isMiniatureMate) {
+                    errors.add("${game.id}: too few moves (${board.moveHistory.size})")
+                }
             }
         }
         assertTrue("Master game errors:\n${errors.joinToString("\n")}", errors.isEmpty())
